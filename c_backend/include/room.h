@@ -1,0 +1,86 @@
+#ifndef ROOM_H
+#define ROOM_H
+
+#include <sqlite3.h>
+#include <pthread.h>
+#include <time.h>
+#include "stream_io.h"
+
+#define MAX_ROOMS         64
+#define MAX_PARTICIPANTS  64
+#define MAX_ALLOWED_USERS 64
+#define MAX_ROOM_Q        100
+
+#define ROOM_WAITING      0
+#define ROOM_IN_PROGRESS  1
+#define ROOM_FINISHED     2
+
+
+typedef struct {
+    int user_id;
+    char username[MAX_USERNAME];
+    int sock_fd;
+    int is_host;
+
+    // Đề thi & đáp án riêng của từng thí sinh (dùng ở Chặng 3 & TV3)
+    int question_ids[MAX_ROOM_Q];
+    int num_questions;
+    char answers[MAX_ROOM_Q][4];
+
+    int is_submitted;
+    double score;
+    int correct_count;
+    int wrong_count;
+    int unanswered_count;
+    time_t joined_at;
+    time_t submitted_at;
+} Participant;
+
+typedef struct {
+    int room_id;
+    char room_name[100];
+    int host_id;
+    char host_name[MAX_USERNAME];
+    char room_type[16];          // "exam" hoặc "practice"
+    char question_category[64];  // "all" hoặc tên chủ đề
+
+    int duration_minutes;
+    int easy_count;
+    int medium_count;
+    int hard_count;
+
+    int status;                  // 0: waiting, 1: in_progress, 2: finished
+    time_t scheduled_start_time; // 0 nếu không hẹn giờ
+    char scheduled_str[32];      // Chuỗi "YYYY-MM-DD HH:MM:SS"
+    time_t started_at;
+
+    char allowed_users[MAX_ALLOWED_USERS][MAX_USERNAME];
+    int allowed_count;
+    int is_public;
+
+    Participant participants[MAX_PARTICIPANTS];
+    int participant_count;
+    pthread_mutex_t room_lock;
+} ExamRoom;
+
+/**
+ * Nạp danh sách các phòng chưa kết thúc từ SQLite vào RAM khi Server khởi động
+ */
+void init_rooms_from_db(sqlite3 *db);
+
+/**
+ * Xử lý lệnh CREATE_ROOM|{"room_name":"...","question_category":"all","duration_minutes":15,"easy_count":2,"medium_count":1,"hard_count":1,"start_time":"2026-11-26 20:00:00","allowed_users":["sinhvien1"],"is_public":0}
+ */
+void handle_create_room(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
+
+/**
+ * Xử lý lệnh LIST_ROOMS|{} - Chỉ trả về các phòng client hiện tại có quyền thấy
+ */
+void handle_list_rooms(ClientSession *client);
+
+/**
+ * Selective Broadcast: Đẩy danh sách phòng cập nhật tới các client đang online đủ quyền
+ */
+void broadcast_lobby_to_eligible_clients(ClientSession all_clients[], int max_clients);
+
+#endif

@@ -26,7 +26,7 @@ void handle_get_questions(sqlite3 *db, ClientSession *client, const char *payloa
     const char *sql =
         "SELECT id, content, option_a, option_b, option_c, option_d, difficulty, category "
         "FROM questions "
-        "WHERE (? = 'all' OR difficulty = ?) AND (? = 'all' OR category = ?) "
+        "WHERE (? = 'all' OR difficulty = ?) AND (? = 'all' OR category = ?) AND is_active = 1 "
         "ORDER BY id DESC LIMIT 100;";
 
     sqlite3_stmt *stmt = NULL;

@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <string.h>
 
-// Hàm phụ: Kiểm tra xem 1 cột đã tồn tại trong bảng chưa (tránh lỗi khi ALTER TABLE nhiều lần)
 static int column_exists(sqlite3 *db, const char *table_name, const char *col_name) {
     char sql[256];
     snprintf(sql, sizeof(sql), "PRAGMA table_info(%s);", table_name);
@@ -25,11 +24,18 @@ static int column_exists(sqlite3 *db, const char *table_name, const char *col_na
 void init_database_schema(sqlite3 *db) {
     char *err_msg = NULL;
 
-    // 1. Bật khóa ngoại và chế độ WAL (cho phép đọc/ghi song song khi demo)
+    // 1. Bật khóa ngoại và chế độ WAL (đọc/ghi song song)
     sqlite3_exec(db, "PRAGMA foreign_keys = ON;", NULL, NULL, NULL);
     sqlite3_exec(db, "PRAGMA journal_mode = WAL;", NULL, NULL, NULL);
 
-    // 2. Tạo đầy đủ 6 bảng chuẩn của dự án nếu chưa tồn tại
+    // 2. Dọn bỏ 3 bảng thiết kế cũ nếu còn sót lại (giữ nguyên users, students, questions)
+    const char *cleanup_old_sql =
+        "DROP TABLE IF EXISTS exam_history;"
+        "DROP TABLE IF EXISTS room_participants;"
+        "DROP TABLE IF EXISTS exam_rooms;";
+    sqlite3_exec(db, cleanup_old_sql, NULL, NULL, NULL);
+
+    // 3. Tạo đầy đủ 6 bảng chuẩn mới nếu chưa tồn tại
     const char *schema_sql =
         "CREATE TABLE IF NOT EXISTS users ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -37,6 +43,14 @@ void init_database_schema(sqlite3 *db) {
         "  password_hash TEXT NOT NULL,"
         "  role TEXT NOT NULL DEFAULT 'student',"
         "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+        ");"
+        "CREATE TABLE IF NOT EXISTS students ("
+        "  user_id INTEGER PRIMARY KEY,"
+        "  student_code TEXT UNIQUE,"
+        "  full_name TEXT,"
+        "  class_name TEXT,"
+        "  course TEXT,"
+        "  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
         ");"
         "CREATE TABLE IF NOT EXISTS questions ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -49,53 +63,45 @@ void init_database_schema(sqlite3 *db) {
         "  explanation TEXT,"
         "  created_by TEXT DEFAULT 'admin',"
         "  purpose TEXT NOT NULL DEFAULT 'practice',"
+        "  is_active BOOLEAN NOT NULL DEFAULT 1,"
         "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
         ");"
-        "CREATE TABLE IF NOT EXISTS exam_rooms ("
-        "  room_code TEXT PRIMARY KEY,"
+        "CREATE TABLE IF NOT EXISTS rooms ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  room_name TEXT NOT NULL,"
-        "  host_name TEXT NOT NULL,"
+        "  host_id INTEGER NOT NULL,"
+        "  room_type TEXT NOT NULL DEFAULT 'exam',"
+        "  question_category TEXT NOT NULL DEFAULT 'all',"
         "  duration_minutes INTEGER NOT NULL,"
-        "  num_questions INTEGER NOT NULL,"
         "  easy_count INTEGER DEFAULT 0,"
         "  medium_count INTEGER DEFAULT 0,"
         "  hard_count INTEGER DEFAULT 0,"
         "  status TEXT NOT NULL DEFAULT 'waiting',"
-        "  question_ids_json TEXT,"
-        "  room_type TEXT DEFAULT 'exam',"
         "  scheduled_start_time TIMESTAMP,"
         "  allowed_users_json TEXT DEFAULT '[]',"
         "  is_public BOOLEAN DEFAULT 0,"
         "  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
         "  started_at TIMESTAMP,"
-        "  ended_at TIMESTAMP"
+        "  ended_at TIMESTAMP,"
+        "  FOREIGN KEY (host_id) REFERENCES users(id) ON DELETE CASCADE"
         ");"
-        "CREATE TABLE IF NOT EXISTS room_participants ("
+        "CREATE TABLE IF NOT EXISTS participants ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        "  room_code TEXT NOT NULL,"
-        "  user_name TEXT NOT NULL,"
-        "  joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
-        "  submitted_at TIMESTAMP,"
-        "  is_submitted BOOLEAN DEFAULT 0,"
+        "  room_id INTEGER NOT NULL,"
+        "  user_id INTEGER NOT NULL,"
+        "  question_ids_json TEXT DEFAULT '[]',"
+        "  answers_json TEXT DEFAULT '{}',"
         "  score REAL DEFAULT 0,"
         "  correct_count INTEGER DEFAULT 0,"
+        "  wrong_count INTEGER DEFAULT 0,"
+        "  unanswered_count INTEGER DEFAULT 0,"
         "  total_questions INTEGER DEFAULT 0,"
-        "  answers_json TEXT,"
-        "  FOREIGN KEY (room_code) REFERENCES exam_rooms(room_code) ON DELETE CASCADE,"
-        "  UNIQUE(room_code, user_name)"
-        ");"
-        "CREATE TABLE IF NOT EXISTS exam_history ("
-        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        "  user_name TEXT NOT NULL,"
-        "  exam_type TEXT NOT NULL,"
-        "  room_code TEXT,"
-        "  title TEXT NOT NULL,"
-        "  total_questions INTEGER NOT NULL,"
-        "  correct_count INTEGER NOT NULL,"
-        "  score REAL NOT NULL,"
-        "  duration_seconds INTEGER NOT NULL,"
-        "  completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
-        "  details_json TEXT"
+        "  is_submitted BOOLEAN DEFAULT 0,"
+        "  joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+        "  submitted_at TIMESTAMP,"
+        "  FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE,"
+        "  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,"
+        "  UNIQUE(room_id, user_id)"
         ");"
         "CREATE TABLE IF NOT EXISTS activity_logs ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -106,14 +112,6 @@ void init_database_schema(sqlite3 *db) {
         "  event TEXT NOT NULL,"
         "  status TEXT,"
         "  details TEXT"
-        ");"
-        "CREATE TABLE IF NOT EXISTS students ("
-        "  user_id INTEGER PRIMARY KEY,"
-        "  student_code TEXT UNIQUE,"
-        "  full_name TEXT,"
-        "  class_name TEXT,"
-        "  course TEXT,"
-        "  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
         ");";
 
     if (sqlite3_exec(db, schema_sql, NULL, NULL, &err_msg) != SQLITE_OK) {
@@ -121,30 +119,19 @@ void init_database_schema(sqlite3 *db) {
         sqlite3_free(err_msg);
     }
 
-    // 3. Tự động nâng cấp (Migration) nếu bảng cũ thiếu cột mới
+    // 4. Nâng cấp thêm cột còn thiếu cho bảng questions cũ
     if (!column_exists(db, "questions", "created_by"))
         sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN created_by TEXT DEFAULT 'admin';", NULL, NULL, NULL);
 
     if (!column_exists(db, "questions", "purpose")) {
         sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN purpose TEXT NOT NULL DEFAULT 'practice';", NULL, NULL, NULL);
-        // Tự động chuyển các câu có ID chẵn sang kho 'exam' (chỉ chạy đúng 1 lần khi nâng cấp)
-        // Giúp hệ thống có sẵn ~15 câu cho Thi chính thức và ~16 câu cho Luyện tập để test ngay!
         sqlite3_exec(db, "UPDATE questions SET purpose = 'exam' WHERE id % 2 = 0;", NULL, NULL, NULL);
     }
 
-    if (!column_exists(db, "exam_rooms", "room_type"))
-        sqlite3_exec(db, "ALTER TABLE exam_rooms ADD COLUMN room_type TEXT DEFAULT 'exam';", NULL, NULL, NULL);
+    if (!column_exists(db, "questions", "is_active"))
+        sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1;", NULL, NULL, NULL);
 
-    if (!column_exists(db, "exam_rooms", "scheduled_start_time"))
-        sqlite3_exec(db, "ALTER TABLE exam_rooms ADD COLUMN scheduled_start_time TIMESTAMP;", NULL, NULL, NULL);
-
-    if (!column_exists(db, "exam_rooms", "allowed_users_json"))
-        sqlite3_exec(db, "ALTER TABLE exam_rooms ADD COLUMN allowed_users_json TEXT DEFAULT '[]';", NULL, NULL, NULL);
-
-    if (!column_exists(db, "exam_rooms", "is_public"))
-        sqlite3_exec(db, "ALTER TABLE exam_rooms ADD COLUMN is_public BOOLEAN DEFAULT 0;", NULL, NULL, NULL);
-
-    // 4. Nạp sẵn các tài khoản mẫu cho 3 vai trò RBAC (chỉ thêm nếu chưa có)
+    // 5. Nạp sẵn các tài khoản mẫu & hồ sơ sinh viên mẫu
     const char *seed_users_sql =
         "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES ('admin', 'admin123', 'admin');"
         "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES ('giangvien1', '123', 'teacher');"
@@ -152,7 +139,6 @@ void init_database_schema(sqlite3 *db) {
         "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES ('sinhvien2', '123', 'student');";
     sqlite3_exec(db, seed_users_sql, NULL, NULL, NULL);
 
-    // 5. Nạp hồ sơ mẫu vào bảng students (nếu chưa có)
     const char *seed_students_sql =
         "INSERT OR IGNORE INTO students (user_id, student_code, full_name, class_name, course) "
         "SELECT id, 'B21DCCN001', 'Nguyen Van A', 'D21CQCN01', 'K21' FROM users WHERE username = 'sinhvien1';"
@@ -160,5 +146,5 @@ void init_database_schema(sqlite3 *db) {
         "SELECT id, 'B21DCCN002', 'Tran Thi B', 'D21CQCN02', 'K21' FROM users WHERE username = 'sinhvien2';";
     sqlite3_exec(db, seed_students_sql, NULL, NULL, NULL);
 
-    printf("[DB] Da kiem tra va dong bo cau truc 6 bang & tai khoan mau thanh cong!\n");
+    printf("[DB] Da dong bo cau truc 6 bang moi (users, students, questions, rooms, participants, activity_logs)!\n");
 }

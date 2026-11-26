@@ -12,6 +12,8 @@
 #include "auth.h"
 #include "question.h"
 #include "db_init.h"
+#include "logger.h"
+#include "room.h"
 
 #define SERVER_PORT 9000
 #define MAX_CLIENTS 128
@@ -34,6 +36,7 @@ void dispatch_command(ClientSession *client, char *line) {
 
     printf("[RECV] FD=%d (%s:%d) | CMD=%s | Payload=%s\n",
            client->sock_fd, client->ip_addr, client->port, cmd, payload);
+    log_network_event(g_db, client, cmd, "RECV", payload);
 
     // ===== NHÓM LỆNH THÀNH VIÊN 1: AUTH & QUESTIONS =====
     if (strcmp(cmd, "PING") == 0) {
@@ -52,10 +55,13 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_get_categories(g_db, client);
     } else if (strcmp(cmd, "GET_STUDENTS_LIST") == 0) {
         handle_get_students_list(g_db, client, payload);
+    
+    // ===== NHÓM LỆNH THÀNH VIÊN 2: ROOM MANAGER =====
+    } else if (strcmp(cmd, "CREATE_ROOM") == 0) {
+        handle_create_room(g_db, client, g_clients, MAX_CLIENTS, payload);
+    } else if (strcmp(cmd, "LIST_ROOMS") == 0) {
+        handle_list_rooms(client);
     }
-    // ===== CHỪA SẴN HOOK CHO THÀNH VIÊN 2 (ROOM MANAGER) =====
-    // else if (strcmp(cmd, "CREATE_ROOM") == 0) { ... }
-    // else if (strcmp(cmd, "LIST_ROOMS") == 0) { ... }
     // else if (strcmp(cmd, "JOIN_ROOM") == 0) { ... }
     // else if (strcmp(cmd, "START_EXAM") == 0) { ... }
     //
@@ -77,6 +83,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     init_database_schema(g_db);
+    init_rooms_from_db(g_db);
     printf("[DB] Da ket noi thanh cong SQLite: %s\n", db_path);
 
     for (int i = 0; i < MAX_CLIENTS; i++) {
@@ -158,6 +165,7 @@ int main(int argc, char *argv[]) {
                         printf("[CONNECT] Client moi ket noi: %s:%d (FD=%d)\n",
                                g_clients[i].ip_addr, g_clients[i].port, new_fd);
                         send_line(new_fd, "WELCOME", "{\"message\":\"Ket noi thanh cong toi QuizNet C Server!\"}");
+                        log_network_event(g_db, &g_clients[i], "SOCKET_CONNECT", "OK", "Client ket noi moi");
                         added = 1;
                         break;
                     }
@@ -178,6 +186,7 @@ int main(int argc, char *argv[]) {
                     printf("[DISCONNECT] Client %s:%d (FD=%d, User=%s) da ngat ket noi.\n",
                            g_clients[i].ip_addr, g_clients[i].port, sd,
                            g_clients[i].is_logged_in ? g_clients[i].username : "Guest");
+                    log_network_event(g_db, &g_clients[i], "SOCKET_DISCONNECT", "CLOSED", "Client ngat ket noi");
                     close(sd);
                     init_client_session(&g_clients[i]);
                 } else {

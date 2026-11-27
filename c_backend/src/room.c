@@ -383,3 +383,250 @@ void handle_list_rooms(ClientSession *client, const char *payload) {
 
     if (root) cJSON_Delete(root);
 }
+
+// Tìm phòng theo room_id trong RAM
+static ExamRoom *find_room_by_id(int room_id) {
+    for (int i = 0; i < g_room_count; i++) {
+        if (g_rooms[i].room_id == room_id) return &g_rooms[i];
+    }
+    return NULL;
+}
+
+// Bốc ngẫu nhiên ID câu hỏi theo 1 mức độ khó (easy / medium / hard)
+static void pick_ids_by_diff(sqlite3 *db, const char *purpose, const char *category,
+                             const char *diff, int limit, int out_ids[], int *cur_count) {
+    if (limit <= 0) return;
+    const char *sql =
+        "SELECT id FROM questions "
+        "WHERE purpose = ? AND (? = 'all' OR category = ?) AND difficulty = ? AND is_active = 1 "
+        "ORDER BY RANDOM() LIMIT ?;";
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, purpose, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 2, category, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 3, category, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 4, diff, -1, SQLITE_STATIC);
+        sqlite3_bind_int(stmt, 5, limit);
+        while (sqlite3_step(stmt) == SQLITE_ROW && *cur_count < MAX_ROOM_Q) {
+            out_ids[(*cur_count)++] = sqlite3_column_int(stmt, 0);
+        }
+        sqlite3_finalize(stmt);
+    }
+}
+
+// Bốc đủ bộ đề riêng cho 1 thí sinh và lưu vào bảng participants trong SQLite
+static void assign_questions_for_participant(sqlite3 *db, const ExamRoom *room, Participant *p) {
+    if (p->num_questions > 0) return; // Đã bốc đề rồi thì giữ nguyên
+
+    p->num_questions = 0;
+    pick_ids_by_diff(db, room->room_type, room->question_category, "easy", room->easy_count, p->question_ids, &p->num_questions);
+    pick_ids_by_diff(db, room->room_type, room->question_category, "medium", room->medium_count, p->question_ids, &p->num_questions);
+    pick_ids_by_diff(db, room->room_type, room->question_category, "hard", room->hard_count, p->question_ids, &p->num_questions);
+
+    // Tạo chuỗi JSON danh sách ID: [1, 5, 12]
+    cJSON *id_arr = cJSON_CreateIntArray(p->question_ids, p->num_questions);
+    char *ids_json = cJSON_PrintUnformatted(id_arr);
+    cJSON_Delete(id_arr);
+
+    const char *sql =
+        "INSERT INTO participants (room_id, user_id, question_ids_json, total_questions) "
+        "VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(room_id, user_id) DO UPDATE SET question_ids_json=excluded.question_ids_json, total_questions=excluded.total_questions;";
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_int(stmt, 1, room->room_id);
+        sqlite3_bind_int(stmt, 2, p->user_id);
+        sqlite3_bind_text(stmt, 3, ids_json ? ids_json : "[]", -1, SQLITE_STATIC);
+        sqlite3_bind_int(stmt, 4, p->num_questions);
+        sqlite3_step(stmt);
+        sqlite3_finalize(stmt);
+    }
+    if (ids_json) free(ids_json);
+}
+
+// Tạo mảng JSON nội dung câu hỏi để gửi cho thí sinh (ẨN HOÀN TOÀN correct_answer & explanation)
+static cJSON *build_public_questions_json(sqlite3 *db, const Participant *p) {
+    cJSON *arr = cJSON_CreateArray();
+    const char *sql = "SELECT id, content, option_a, option_b, option_c, option_d, difficulty, category FROM questions WHERE id = ?;";
+    sqlite3_stmt *stmt = NULL;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
+        for (int i = 0; i < p->num_questions; i++) {
+            sqlite3_reset(stmt);
+            sqlite3_bind_int(stmt, 1, p->question_ids[i]);
+            if (sqlite3_step(stmt) == SQLITE_ROW) {
+                cJSON *q = cJSON_CreateObject();
+                cJSON_AddNumberToObject(q, "id", sqlite3_column_int(stmt, 0));
+                cJSON_AddStringToObject(q, "content", (const char *)sqlite3_column_text(stmt, 1));
+                cJSON_AddStringToObject(q, "option_a", (const char *)sqlite3_column_text(stmt, 2));
+                cJSON_AddStringToObject(q, "option_b", (const char *)sqlite3_column_text(stmt, 3));
+                cJSON_AddStringToObject(q, "option_c", (const char *)sqlite3_column_text(stmt, 4));
+                cJSON_AddStringToObject(q, "option_d", (const char *)sqlite3_column_text(stmt, 5));
+                cJSON_AddStringToObject(q, "difficulty", (const char *)sqlite3_column_text(stmt, 6));
+                cJSON_AddStringToObject(q, "category", (const char *)sqlite3_column_text(stmt, 7));
+                cJSON_AddItemToArray(arr, q);
+            }
+        }
+        sqlite3_finalize(stmt);
+    }
+    return arr;
+}
+
+// Broadcast thông báo danh sách người trong phòng chờ cho mọi socket đang đứng trong phòng
+static void broadcast_room_participants(const ExamRoom *room, const char *event_name, const char *actor_user) {
+    cJSON *res = cJSON_CreateObject();
+    cJSON_AddNumberToObject(res, "room_id", room->room_id);
+    if (actor_user) cJSON_AddStringToObject(res, "user", actor_user);
+    cJSON_AddNumberToObject(res, "participant_count", room->participant_count);
+
+    cJSON *p_arr = cJSON_CreateArray();
+    for (int i = 0; i < room->participant_count; i++) {
+        cJSON *po = cJSON_CreateObject();
+        cJSON_AddStringToObject(po, "username", room->participants[i].username);
+        cJSON_AddBoolToObject(po, "is_host", room->participants[i].is_host);
+        cJSON_AddBoolToObject(po, "online", room->participants[i].sock_fd > 0);
+        cJSON_AddItemToArray(p_arr, po);
+    }
+    cJSON_AddItemToObject(res, "participants", p_arr);
+
+    char *str = cJSON_PrintUnformatted(res);
+    cJSON_Delete(res);
+    if (!str) return;
+
+    for (int i = 0; i < room->participant_count; i++) {
+        if (room->participants[i].sock_fd > 0) {
+            send_line(room->participants[i].sock_fd, event_name, str);
+        }
+    }
+    free(str);
+}
+
+void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_id = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    if (!cJSON_IsNumber(j_id)) {
+        send_line(client->sock_fd, "JOIN_ROOM_ERR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_id->valueint;
+    cJSON_Delete(root);
+
+    pthread_mutex_lock(&g_rooms_mutex);
+    ExamRoom *room = find_room_by_id(room_id);
+    pthread_mutex_unlock(&g_rooms_mutex);
+
+    if (!room) {
+        send_line(client->sock_fd, "JOIN_ROOM_ERR", "{\"message\":\"Khong tim thay phong thi!\"}");
+        return;
+    }
+
+    if (!is_client_allowed_in_room(room, client)) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Ban khong co quyen tham gia phong nay!\"}");
+        log_network_event(db, client, "JOIN_ROOM", "FORBIDDEN", "Khong nam trong Whitelist");
+        return;
+    }
+
+    time_t now = time(NULL);
+    if (room->status == ROOM_FINISHED || (room->ended_at > 0 && now >= room->ended_at)) {
+        send_line(client->sock_fd, "JOIN_ROOM_ERR", "{\"message\":\"Phong thi da ket thuc!\"}");
+        return;
+    }
+
+    pthread_mutex_lock(&room->room_lock);
+
+    // Kiểm tra xem người dùng đã ở trong phòng chưa (trường hợp vào lại / reconnect)
+    Participant *p = NULL;
+    for (int i = 0; i < room->participant_count; i++) {
+        if (room->participants[i].user_id == client->user_id) {
+            p = &room->participants[i];
+            p->sock_fd = client->sock_fd;
+            break;
+        }
+    }
+
+    if (!p) {
+        if (room->participant_count >= MAX_PARTICIPANTS) {
+            pthread_mutex_unlock(&room->room_lock);
+            send_line(client->sock_fd, "JOIN_ROOM_ERR", "{\"message\":\"Phong thi da day!\"}");
+            return;
+        }
+        p = &room->participants[room->participant_count++];
+        memset(p, 0, sizeof(Participant));
+        p->user_id = client->user_id;
+        snprintf(p->username, sizeof(p->username), "%s", client->username);
+        p->sock_fd = client->sock_fd;
+        p->is_host = (room->host_id == client->user_id);
+        p->joined_at = now;
+    }
+
+    // Bốc sẵn ID câu hỏi riêng cho thí sinh (nếu không phải Host đi coi thi, hoặc bốc luôn cho đều)
+    if (!p->is_host || strcmp(room->room_type, "practice") == 0) {
+        assign_questions_for_participant(db, room, p);
+    }
+
+    if (room->status == ROOM_WAITING) {
+        // BẢO MẬT: Phòng đang chờ (chưa tới started_at & Host chưa bấm bắt đầu) -> CHƯA gửi câu hỏi!
+        cJSON *res = cJSON_CreateObject();
+        cJSON_AddNumberToObject(res, "room_id", room->room_id);
+        cJSON_AddStringToObject(res, "room_name", room->room_name);
+        cJSON_AddStringToObject(res, "status", "waiting");
+        cJSON_AddStringToObject(res, "started_at", room->started_str);
+        cJSON_AddStringToObject(res, "ended_at", room->ended_str);
+        cJSON_AddNumberToObject(res, "duration_minutes", room->duration_minutes);
+        cJSON_AddNumberToObject(res, "total_questions", p->num_questions);
+        char *res_str = cJSON_PrintUnformatted(res);
+        send_line(client->sock_fd, "JOIN_ROOM_OK", res_str);
+        free(res_str);
+        cJSON_Delete(res);
+
+        // Báo cho mọi người trong phòng chờ có thí sinh mới vào
+        broadcast_room_participants(room, "PARTICIPANT_JOINED", client->username);
+    } else if (room->status == ROOM_IN_PROGRESS) {
+        // Phòng đang thi -> Ghi nhận started_at của thí sinh & phát đề ngay (đã ẩn đáp án)
+        if (p->is_submitted) {
+            send_line(client->sock_fd, "JOIN_ROOM_ERR", "{\"message\":\"Ban da nop bai trong phong nay roi!\"}");
+        } else {
+            if (p->started_at == 0) {
+                p->started_at = now;
+                const char *sql_up = "UPDATE participants SET started_at = datetime('now', 'localtime') WHERE room_id = ? AND user_id = ?;";
+                sqlite3_stmt *st = NULL;
+                if (sqlite3_prepare_v2(db, sql_up, -1, &st, NULL) == SQLITE_OK) {
+                    sqlite3_bind_int(st, 1, room->room_id);
+                    sqlite3_bind_int(st, 2, p->user_id);
+                    sqlite3_step(st);
+                    sqlite3_finalize(st);
+                }
+            }
+
+            int elapsed = (int)(now - p->started_at);
+            int rem_sec = (room->duration_minutes * 60) - elapsed;
+            if (room->ended_at > 0 && (room->ended_at - now) < rem_sec) {
+                rem_sec = (int)(room->ended_at - now);
+            }
+            if (rem_sec < 0) rem_sec = 0;
+
+            cJSON *res = cJSON_CreateObject();
+            cJSON_AddNumberToObject(res, "room_id", room->room_id);
+            cJSON_AddStringToObject(res, "room_name", room->room_name);
+            cJSON_AddNumberToObject(res, "remaining_seconds", rem_sec);
+            cJSON_AddItemToObject(res, "questions", build_public_questions_json(db, p));
+
+            char *res_str = cJSON_PrintUnformatted(res);
+            send_line(client->sock_fd, "EXAM_STARTED", res_str);
+            free(res_str);
+            cJSON_Delete(res);
+        }
+    }
+
+    pthread_mutex_unlock(&room->room_lock);
+
+    char log_det[128];
+    snprintf(log_det, sizeof(log_det), "RoomID=%d | Status=%s", room->room_id, status_to_str(room->status));
+    log_network_event(db, client, "JOIN_ROOM", "OK", log_det);
+}

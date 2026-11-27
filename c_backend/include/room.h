@@ -86,4 +86,10 @@ void handle_list_rooms(ClientSession *client, const char *payload);
  */
 void broadcast_lobby_for_room(const ExamRoom *target_room, ClientSession all_clients[], int max_clients);
 
+/**
+ * Xử lý lệnh JOIN_ROOM|{"room_id": 1}
+ */
+void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload);
+
+
 #endif

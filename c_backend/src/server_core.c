@@ -72,8 +72,9 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_create_room(g_db, client, g_clients, MAX_CLIENTS, payload);
     } else if (strcmp(cmd, "LIST_ROOMS") == 0) {
         handle_list_rooms(client, payload);
+    } else if (strcmp(cmd, "JOIN_ROOM") == 0) {
+        handle_join_room(g_db, client, payload);
     }
-    // else if (strcmp(cmd, "JOIN_ROOM") == 0) { ... }
     // else if (strcmp(cmd, "START_EXAM") == 0) { ... }
     //
     // ===== CHỪA SẴN HOOK CHO THÀNH VIÊN 3 (EXAM ENGINE & ANALYTICS) =====

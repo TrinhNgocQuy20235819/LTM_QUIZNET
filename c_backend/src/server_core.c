@@ -8,6 +8,7 @@
 #include <signal.h>
 #include <sqlite3.h>
 
+#include "cJSON.h"
 #include "stream_io.h"
 #include "auth.h"
 #include "question.h"
@@ -34,8 +35,18 @@ void dispatch_command(ClientSession *client, char *line) {
         payload = sep + 1;
     }
 
-    printf("[RECV] FD=%d (%s:%d) | CMD=%s | Payload=%s\n",
-           client->sock_fd, client->ip_addr, client->port, cmd, payload);
+    cJSON *pretty_check = cJSON_Parse(payload);
+    if (pretty_check) {
+        char *pretty_str = cJSON_Print(pretty_check); // Tự động xuống dòng & thụt lề từng trường
+        printf("[RECV] FD=%d (%s:%d) | CMD=%s\n%s\n",
+            client->sock_fd, client->ip_addr, client->port, cmd, pretty_str);
+        free(pretty_str);
+        cJSON_Delete(pretty_check);
+    } else {
+        printf("[RECV] FD=%d (%s:%d) | CMD=%s | Payload=%s\n",
+            client->sock_fd, client->ip_addr, client->port, cmd, payload);
+    }
+
     log_network_event(g_db, client, cmd, "RECV", payload);
 
     // ===== NHÓM LỆNH THÀNH VIÊN 1: AUTH & QUESTIONS =====
@@ -60,7 +71,7 @@ void dispatch_command(ClientSession *client, char *line) {
     } else if (strcmp(cmd, "CREATE_ROOM") == 0) {
         handle_create_room(g_db, client, g_clients, MAX_CLIENTS, payload);
     } else if (strcmp(cmd, "LIST_ROOMS") == 0) {
-        handle_list_rooms(client);
+        handle_list_rooms(client, payload);
     }
     // else if (strcmp(cmd, "JOIN_ROOM") == 0) { ... }
     // else if (strcmp(cmd, "START_EXAM") == 0) { ... }

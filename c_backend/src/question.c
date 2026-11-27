@@ -11,6 +11,12 @@ void handle_get_questions(sqlite3 *db, ClientSession *client, const char *payloa
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
         return;
     }
+    
+    // Chỉ cho phép Giảng viên và Admin xem toàn bộ kho đề thi
+    if (strcmp(client->role, "teacher") != 0 && strcmp(client->role, "admin") != 0) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Sinh vien khong co quyen xem kho de thi!\"}");
+        return;
+    }
 
     cJSON *root = cJSON_Parse(payload);
     const char *difficulty = "all";
@@ -73,9 +79,10 @@ void handle_add_question(sqlite3 *db, ClientSession *client, const char *payload
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Chua dang nhap!\"}");
         return;
     }
-    // Kiểm soát quyền truy cập (Access Control)
-    if (strcmp(client->role, "admin") != 0) {
-        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Admin moi co quyen them cau hoi!\"}");
+    
+    // Cho phép cả Giảng viên và Admin thêm câu hỏi
+    if (strcmp(client->role, "teacher") != 0 && strcmp(client->role, "admin") != 0) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Giang vien hoac Admin moi co quyen them cau hoi!\"}");
         return;
     }
 

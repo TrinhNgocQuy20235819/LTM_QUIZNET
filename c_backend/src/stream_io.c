@@ -1,4 +1,5 @@
 #include "stream_io.h"
+#include "cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,16 @@ int send_line(int sock_fd, const char *cmd, const char *json_payload) {
         if (!send_buf) return -1;
     }
 
+    cJSON *pretty_check = cJSON_Parse(payload);
+    if (pretty_check) {
+        char *pretty_str = cJSON_Print(pretty_check);
+        printf("[SEND] FD=%d | CMD=%s\n%s\n", sock_fd, cmd, pretty_str);
+        free(pretty_str);
+        cJSON_Delete(pretty_check);
+    } else {
+        printf("[SEND] FD=%d | CMD=%s | Payload=%s\n", sock_fd, cmd, payload);
+    }
+    
     int written = snprintf(send_buf, msg_len, "%s|%s\n", cmd, payload);
     int res = send_all(sock_fd, send_buf, (size_t)written);
 

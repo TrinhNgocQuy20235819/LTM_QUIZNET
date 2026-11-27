@@ -33,6 +33,8 @@ typedef struct {
     int wrong_count;
     int unanswered_count;
     time_t joined_at;
+    time_t started_at;
+    int duration_seconds;
     time_t submitted_at;
 } Participant;
 
@@ -50,9 +52,10 @@ typedef struct {
     int hard_count;
 
     int status;                  // 0: waiting, 1: in_progress, 2: finished
-    time_t scheduled_start_time; // 0 nếu không hẹn giờ
-    char scheduled_str[32];      // Chuỗi "YYYY-MM-DD HH:MM:SS"
-    time_t started_at;
+    time_t started_at;           // Thời điểm bắt đầu làm bài (0 nếu bắt đầu ngay)
+    char started_str[32];        // Chuỗi "YYYY-MM-DD HH:MM:SS"
+    time_t ended_at;             // Thời điểm đóng phòng
+    char ended_str[32];
 
     char allowed_users[MAX_ALLOWED_USERS][MAX_USERNAME];
     int allowed_count;
@@ -76,11 +79,11 @@ void handle_create_room(sqlite3 *db, ClientSession *client, ClientSession all_cl
 /**
  * Xử lý lệnh LIST_ROOMS|{} - Chỉ trả về các phòng client hiện tại có quyền thấy
  */
-void handle_list_rooms(ClientSession *client);
+void handle_list_rooms(ClientSession *client, const char *payload);
 
 /**
  * Selective Broadcast: Đẩy danh sách phòng cập nhật tới các client đang online đủ quyền
  */
-void broadcast_lobby_to_eligible_clients(ClientSession all_clients[], int max_clients);
+void broadcast_lobby_for_room(const ExamRoom *target_room, ClientSession all_clients[], int max_clients);
 
 #endif

@@ -630,3 +630,90 @@ void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
     snprintf(log_det, sizeof(log_det), "RoomID=%d | Status=%s", room->room_id, status_to_str(room->status));
     log_network_event(db, client, "JOIN_ROOM", "OK", log_det);
 }
+
+// Hàm dùng chung: Rời phòng khi đang chờ (xóa khỏi sảnh) hoặc khi đang thi (giữ bài, đánh dấu Offline)
+static int remove_or_offline_in_room(sqlite3 *db, ExamRoom *room, int sock_fd) {
+    int found = 0;
+    char left_user[MAX_USERNAME] = "";
+
+    pthread_mutex_lock(&room->room_lock);
+    for (int i = 0; i < room->participant_count; i++) {
+        if (room->participants[i].sock_fd == sock_fd) {
+            snprintf(left_user, sizeof(left_user), "%s", room->participants[i].username);
+            int left_uid = room->participants[i].user_id;
+            found = 1;
+
+            if (room->status == ROOM_WAITING) {
+                // Phòng chưa bắt đầu -> Xóa khỏi danh sách sảnh chờ trên RAM
+                for (int j = i; j < room->participant_count - 1; j++) {
+                    room->participants[j] = room->participants[j + 1];
+                }
+                room->participant_count--;
+
+                // Xóa bản ghi chờ chưa thi trong SQLite
+                const char *sql_del = "DELETE FROM participants WHERE room_id = ? AND user_id = ? AND started_at IS NULL;";
+                sqlite3_stmt *stmt = NULL;
+                if (sqlite3_prepare_v2(db, sql_del, -1, &stmt, NULL) == SQLITE_OK) {
+                    sqlite3_bind_int(stmt, 1, room->room_id);
+                    sqlite3_bind_int(stmt, 2, left_uid);
+                    sqlite3_step(stmt);
+                    sqlite3_finalize(stmt);
+                }
+            } else {
+                // Phòng đang thi / đã xong -> TUYỆT ĐỐI KHÔNG xóa bài làm, chỉ đánh dấu mất kết nối (-1)
+                room->participants[i].sock_fd = -1;
+            }
+            break;
+        }
+    }
+
+    if (found) {
+        broadcast_room_participants(room, "PARTICIPANT_LEFT", left_user);
+    }
+    pthread_mutex_unlock(&room->room_lock);
+    return found;
+}
+
+void handle_leave_room(sqlite3 *db, ClientSession *client, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_id = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    if (!cJSON_IsNumber(j_id)) {
+        send_line(client->sock_fd, "LEAVE_ROOM_ERR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_id->valueint;
+    cJSON_Delete(root);
+
+    pthread_mutex_lock(&g_rooms_mutex);
+    ExamRoom *room = find_room_by_id(room_id);
+    pthread_mutex_unlock(&g_rooms_mutex);
+
+    if (!room) {
+        send_line(client->sock_fd, "LEAVE_ROOM_ERR", "{\"message\":\"Khong tim thay phong!\"}");
+        return;
+    }
+
+    if (remove_or_offline_in_room(db, room, client->sock_fd)) {
+        send_line(client->sock_fd, "LEAVE_ROOM_OK", "{\"message\":\"Da roi phong thi!\"}");
+        char log_det[64];
+        snprintf(log_det, sizeof(log_det), "RoomID=%d", room_id);
+        log_network_event(db, client, "LEAVE_ROOM", "OK", log_det);
+    } else {
+        send_line(client->sock_fd, "LEAVE_ROOM_ERR", "{\"message\":\"Ban khong co mat trong phong nay!\"}");
+    }
+}
+
+void handle_client_disconnect_from_rooms(sqlite3 *db, int sock_fd) {
+    if (sock_fd <= 0) return;
+    pthread_mutex_lock(&g_rooms_mutex);
+    for (int i = 0; i < g_room_count; i++) {
+        remove_or_offline_in_room(db, &g_rooms[i], sock_fd);
+    }
+    pthread_mutex_unlock(&g_rooms_mutex);
+}

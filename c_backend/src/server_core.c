@@ -57,6 +57,7 @@ void dispatch_command(ClientSession *client, char *line) {
     } else if (strcmp(cmd, "LOGIN") == 0) {
         handle_login(g_db, client, g_clients, MAX_CLIENTS, payload);
     } else if (strcmp(cmd, "LOGOUT") == 0) {
+        handle_client_disconnect_from_rooms(g_db, client->sock_fd);
         handle_logout(client);
     } else if (strcmp(cmd, "GET_QUESTIONS") == 0) {
         handle_get_questions(g_db, client, payload);
@@ -74,6 +75,8 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_list_rooms(client, payload);
     } else if (strcmp(cmd, "JOIN_ROOM") == 0) {
         handle_join_room(g_db, client, payload);
+    } else if (strcmp(cmd, "LEAVE_ROOM") == 0) {
+        handle_leave_room(g_db, client, payload);
     }
     // else if (strcmp(cmd, "START_EXAM") == 0) { ... }
     //
@@ -199,6 +202,7 @@ int main(int argc, char *argv[]) {
                            g_clients[i].ip_addr, g_clients[i].port, sd,
                            g_clients[i].is_logged_in ? g_clients[i].username : "Guest");
                     log_network_event(g_db, &g_clients[i], "SOCKET_DISCONNECT", "CLOSED", "Client ngat ket noi");
+                    handle_client_disconnect_from_rooms(g_db, sd);
                     close(sd);
                     init_client_session(&g_clients[i]);
                 } else {

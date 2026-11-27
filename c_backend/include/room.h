@@ -91,5 +91,15 @@ void broadcast_lobby_for_room(const ExamRoom *target_room, ClientSession all_cli
  */
 void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload);
 
+/**
+ * Xử lý lệnh rời phòng chủ động: LEAVE_ROOM|{"room_id": 1}
+ */
+void handle_leave_room(sqlite3 *db, ClientSession *client, const char *payload);
+
+/**
+ * Dọn dẹp hoặc đánh dấu Offline ở các phòng khi Client bị rớt mạng / đóng socket / Logout
+ */
+void handle_client_disconnect_from_rooms(sqlite3 *db, int sock_fd);
+
 
 #endif

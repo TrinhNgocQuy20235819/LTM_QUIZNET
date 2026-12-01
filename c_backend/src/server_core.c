@@ -12,12 +12,16 @@
 #include "auth.h"
 #include "question.h"
 #include "db_init.h"
+#include "room_types.h"
+#include "exam_engine.h"
+#include "analytics.h"
 
 #define SERVER_PORT 9000
 #define MAX_CLIENTS 128
 
 static sqlite3 *g_db = NULL;
 static ClientSession g_clients[MAX_CLIENTS];
+ExamRoom g_rooms[MAX_ROOMS]; // Mang phong thi dung chung giua TV2 (room_manager) va TV3 (exam_engine)
 
 // Bộ phân giải lệnh giao thức truyền dòng: COMMAND|JSON_PAYLOAD
 void dispatch_command(ClientSession *client, char *line) {
@@ -59,10 +63,24 @@ void dispatch_command(ClientSession *client, char *line) {
     // else if (strcmp(cmd, "JOIN_ROOM") == 0) { ... }
     // else if (strcmp(cmd, "START_EXAM") == 0) { ... }
     //
-    // ===== CHỪA SẴN HOOK CHO THÀNH VIÊN 3 (EXAM ENGINE & ANALYTICS) =====
-    // else if (strcmp(cmd, "UPDATE_ANSWER") == 0) { ... }
-    // else if (strcmp(cmd, "SUBMIT_EXAM") == 0) { ... }
-    // else if (strcmp(cmd, "GET_ANALYTICS") == 0) { ... }
+    // ===== NHÓM LỆNH THÀNH VIÊN 3: EXAM ENGINE & ANALYTICS =====
+    else if (strcmp(cmd, "UPDATE_ANSWER") == 0) {
+        handle_update_answer(g_rooms, MAX_ROOMS, client, payload);
+    } else if (strcmp(cmd, "SUBMIT_EXAM") == 0) {
+        handle_submit_exam(g_db, g_rooms, MAX_ROOMS, client, payload);
+    } else if (strcmp(cmd, "SUBMIT_PRACTICE") == 0) {
+        handle_submit_practice(g_db, client, payload);
+    } else if (strcmp(cmd, "GET_ROOM_RESULTS") == 0) {
+        handle_get_room_results(g_db, client, payload);
+    } else if (strcmp(cmd, "TAB_SWITCH") == 0) {
+        handle_tab_switch(g_rooms, MAX_ROOMS, client, payload);
+    } else if (strcmp(cmd, "GET_HISTORY") == 0) {
+        handle_get_history(g_db, client);
+    } else if (strcmp(cmd, "GET_HISTORY_DETAIL") == 0) {
+        handle_get_history_detail(g_db, client, payload);
+    } else if (strcmp(cmd, "GET_ANALYTICS") == 0) {
+        handle_get_analytics(g_db, client);
+    }
     else {
         send_line(client->sock_fd, "UNKNOWN_CMD", "{\"message\":\"Lenh khong duoc ho tro\"}");
     }
@@ -81,6 +99,10 @@ int main(int argc, char *argv[]) {
 
     for (int i = 0; i < MAX_CLIENTS; i++) {
         init_client_session(&g_clients[i]);
+    }
+    memset(g_rooms, 0, sizeof(g_rooms));
+    for (int i = 0; i < MAX_ROOMS; i++) {
+        pthread_mutex_init(&g_rooms[i].lock, NULL);
     }
 
     // 1. Tạo TCP Socket

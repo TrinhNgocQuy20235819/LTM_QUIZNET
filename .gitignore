@@ -1,4 +1,13 @@
-# Byte-compiled / optimized / DLL files
+# Build artifacts & C binaries
+*.o
+c_backend/quiznet_server
+build/
+
+# Logs & Backups
+network.log
+backups/
+
+# Python cache
 __pycache__/
 *.py[cod]
 *$py.class
@@ -7,13 +16,11 @@ __pycache__/
 *.db
 *.sqlite3
 
-# Environments
+# Environments & IDE
 .env
 venv/
 env/
 ENV/
-
-# IDE files
 .idea/
 *.swp
 *.swo

@@ -77,9 +77,12 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_join_room(g_db, client, payload);
     } else if (strcmp(cmd, "LEAVE_ROOM") == 0) {
         handle_leave_room(g_db, client, payload);
+    } else if (strcmp(cmd, "START_EXAM") == 0) {
+        handle_start_exam(g_db, client, g_clients, MAX_CLIENTS, payload);
+    } else if (strcmp(cmd, "BEGIN_EXAM") == 0) {
+        handle_begin_exam(g_db, client, payload);
     }
-    // else if (strcmp(cmd, "START_EXAM") == 0) { ... }
-    //
+    
     // ===== CHỪA SẴN HOOK CHO THÀNH VIÊN 3 (EXAM ENGINE & ANALYTICS) =====
     // else if (strcmp(cmd, "UPDATE_ANSWER") == 0) { ... }
     // else if (strcmp(cmd, "SUBMIT_EXAM") == 0) { ... }
@@ -156,10 +159,22 @@ int main(int argc, char *argv[]) {
             if (sd > max_fd) max_fd = sd;
         }
 
-        int activity = select(max_fd + 1, &read_fds, NULL, NULL, NULL);
+        struct timeval tv;
+        tv.tv_sec = 1;
+        tv.tv_usec = 0;
+
+        int activity = select(max_fd + 1, &read_fds, NULL, NULL, &tv);
         if (activity < 0) {
             perror("select() error");
             continue;
+        }
+
+        // Quét đồng hồ hẹn giờ bắt đầu & đóng phòng đúng 1 lần mỗi giây
+        static time_t last_timer_check = 0;
+        time_t now_tick = time(NULL);
+        if (now_tick != last_timer_check) {
+            last_timer_check = now_tick;
+            check_room_timers(g_db, g_clients, MAX_CLIENTS);
         }
 
         // Có kết nối mới tới Master Socket

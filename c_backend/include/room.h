@@ -101,5 +101,17 @@ void handle_leave_room(sqlite3 *db, ClientSession *client, const char *payload);
  */
 void handle_client_disconnect_from_rooms(sqlite3 *db, int sock_fd);
 
+/**
+ * Chủ phòng bấm bắt đầu bài thi thủ công: START_EXAM|{"room_id": 1}
+ */
+void handle_start_exam(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
+
+/**
+ * Hàm quét mỗi 1 giây: tự động mở đề khi tới started_at và tự động đóng phòng khi tới ended_at
+ */
+void check_room_timers(sqlite3 *db, ClientSession all_clients[], int max_clients);
+
+void handle_begin_exam(sqlite3 *db, ClientSession *client, const char *payload);
+
 
 #endif

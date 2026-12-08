@@ -429,8 +429,8 @@ static void assign_questions_for_participant(sqlite3 *db, const ExamRoom *room, 
     cJSON_Delete(id_arr);
 
     const char *sql =
-        "INSERT INTO participants (room_id, user_id, question_ids_json, total_questions) "
-        "VALUES (?, ?, ?, ?) "
+        "INSERT INTO participants (room_id, user_id, question_ids_json, total_questions, joined_at) "
+        "VALUES (?, ?, ?, ?, datetime('now', 'localtime')) "
         "ON CONFLICT(room_id, user_id) DO UPDATE SET question_ids_json=excluded.question_ids_json, total_questions=excluded.total_questions;";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
@@ -494,7 +494,8 @@ static void broadcast_room_participants(const ExamRoom *room, const char *event_
     if (!str) return;
 
     for (int i = 0; i < room->participant_count; i++) {
-        if (room->participants[i].sock_fd > 0) {
+        // Chỉ gửi thông báo cho Giảng viên (Host), không gửi cho Sinh viên
+        if (room->participants[i].is_host && room->participants[i].sock_fd > 0) {
             send_line(room->participants[i].sock_fd, event_name, str);
         }
     }
@@ -541,10 +542,12 @@ void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
     pthread_mutex_lock(&room->room_lock);
 
     // Kiểm tra xem người dùng đã ở trong phòng chưa (trường hợp vào lại / reconnect)
+    int is_reconnect = 0;
     Participant *p = NULL;
     for (int i = 0; i < room->participant_count; i++) {
         if (room->participants[i].user_id == client->user_id) {
             p = &room->participants[i];
+            if (p->sock_fd == -1) is_reconnect = 1; // Trước đó vừa bị ngắt kết nối / rời phòng
             p->sock_fd = client->sock_fd;
             break;
         }
@@ -585,25 +588,28 @@ void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
         free(res_str);
         cJSON_Delete(res);
 
-        // Báo cho mọi người trong phòng chờ có thí sinh mới vào
-        broadcast_room_participants(room, "PARTICIPANT_JOINED", client->username);
+        // Chỉ báo cho Giảng viên khi có Sinh viên vào (tránh tự báo cho chính Host)
+        if (!p->is_host) {
+            broadcast_room_participants(room, "PARTICIPANT_JOINED", client->username);
+        }
     } else if (room->status == ROOM_IN_PROGRESS) {
         // Phòng đang thi -> Ghi nhận started_at của thí sinh & phát đề ngay (đã ẩn đáp án)
         if (p->is_submitted) {
             send_line(client->sock_fd, "JOIN_ROOM_ERR", "{\"message\":\"Ban da nop bai trong phong nay roi!\"}");
+        } else if (p->started_at == 0) {
+            // Chưa bấm bắt đầu làm bài -> Chưa gửi đề, chưa tính giờ!
+            cJSON *res = cJSON_CreateObject();
+            cJSON_AddNumberToObject(res, "room_id", room->room_id);
+            cJSON_AddStringToObject(res, "room_name", room->room_name);
+            cJSON_AddStringToObject(res, "status", "in_progress");
+            cJSON_AddNumberToObject(res, "duration_minutes", room->duration_minutes);
+            cJSON_AddNumberToObject(res, "total_questions", p->num_questions);
+            char *res_str = cJSON_PrintUnformatted(res);
+            send_line(client->sock_fd, "JOIN_ROOM_OK", res_str);
+            free(res_str);
+            cJSON_Delete(res);
         } else {
-            if (p->started_at == 0) {
-                p->started_at = now;
-                const char *sql_up = "UPDATE participants SET started_at = datetime('now', 'localtime') WHERE room_id = ? AND user_id = ?;";
-                sqlite3_stmt *st = NULL;
-                if (sqlite3_prepare_v2(db, sql_up, -1, &st, NULL) == SQLITE_OK) {
-                    sqlite3_bind_int(st, 1, room->room_id);
-                    sqlite3_bind_int(st, 2, p->user_id);
-                    sqlite3_step(st);
-                    sqlite3_finalize(st);
-                }
-            }
-
+            // Đã bấm bắt đầu trước đó (rớt mạng kết nối lại) -> Giữ nguyên started_at cũ & gửi lại đề
             int elapsed = (int)(now - p->started_at);
             int rem_sec = (room->duration_minutes * 60) - elapsed;
             if (room->ended_at > 0 && (room->ended_at - now) < rem_sec) {
@@ -618,12 +624,17 @@ void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
             cJSON_AddItemToObject(res, "questions", build_public_questions_json(db, p));
 
             char *res_str = cJSON_PrintUnformatted(res);
-            send_line(client->sock_fd, "EXAM_STARTED", res_str);
+            send_line(client->sock_fd, "BEGIN_EXAM_OK", res_str);
             free(res_str);
             cJSON_Delete(res);
         }
-    }
 
+        if (is_reconnect) {
+            broadcast_room_participants(room, "PARTICIPANT_RECONNECTED", client->username);
+        } else if (!p->is_host) {
+            broadcast_room_participants(room, "PARTICIPANT_JOINED", client->username);
+        }
+    }
     pthread_mutex_unlock(&room->room_lock);
 
     char log_det[128];
@@ -716,4 +727,245 @@ void handle_client_disconnect_from_rooms(sqlite3 *db, int sock_fd) {
         remove_or_offline_in_room(db, &g_rooms[i], sock_fd);
     }
     pthread_mutex_unlock(&g_rooms_mutex);
+}
+
+// Hàm lõi thực hiện phát đề đồng loạt cho tất cả thí sinh đang chờ trong phòng
+static void execute_start_exam(sqlite3 *db, ExamRoom *room, ClientSession all_clients[], int max_clients) {
+    time_t now = time(NULL);
+    struct tm tm_info;
+    localtime_r(&now, &tm_info);
+    char now_str[32];
+    strftime(now_str, sizeof(now_str), "%Y-%m-%d %H:%M:%S", &tm_info);
+
+    pthread_mutex_lock(&room->room_lock);
+    if (room->status != ROOM_WAITING) {
+        pthread_mutex_unlock(&room->room_lock);
+        return;
+    }
+
+    room->status = ROOM_IN_PROGRESS;
+    // Nếu Host bấm bắt đầu trước giờ hẹn -> cập nhật lại started_at thực tế là ngay lúc này
+    if (room->started_at == 0 || now < room->started_at) {
+        room->started_at = now;
+        snprintf(room->started_str, sizeof(room->started_str), "%s", now_str);
+    }
+
+    // 1. Cập nhật trạng thái phòng trong SQLite
+    const char *sql_room = "UPDATE rooms SET status = 'in_progress', started_at = ? WHERE id = ?;";
+    sqlite3_stmt *stmt_r = NULL;
+    if (sqlite3_prepare_v2(db, sql_room, -1, &stmt_r, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(stmt_r, 1, room->started_str, -1, SQLITE_STATIC);
+        sqlite3_bind_int(stmt_r, 2, room->room_id);
+        sqlite3_step(stmt_r);
+        sqlite3_finalize(stmt_r);
+    }
+
+    // 2. Bốc sẵn ID đề riêng ở Server và báo cho thí sinh phòng đã mở (CHƯA gửi câu hỏi, CHƯA tính giờ)
+    for (int i = 0; i < room->participant_count; i++) {
+        Participant *p = &room->participants[i];
+        if (!p->is_host || strcmp(room->room_type, "practice") == 0) {
+            assign_questions_for_participant(db, room, p);
+        }
+        if (p->sock_fd > 0) {
+            char msg[256];
+            snprintf(msg, sizeof(msg),
+                     "{\"room_id\":%d,\"room_name\":\"%s\",\"status\":\"in_progress\",\"duration_minutes\":%d,\"message\":\"Bai thi da mo! Hay bam Bat dau lam bai.\"}",
+                     room->room_id, room->room_name, room->duration_minutes);
+            send_line(p->sock_fd, "EXAM_OPENED", msg);
+        }
+    }
+    pthread_mutex_unlock(&room->room_lock);
+
+    printf("[ROOM %d] Da bat dau thi (%s)!\n", room->room_id, room->room_name);
+    // Cập nhật trạng thái 'in_progress' ra sảnh chờ cho các client liên quan
+    broadcast_lobby_for_room(room, all_clients, max_clients);
+}
+
+void handle_start_exam(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_id = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    if (!cJSON_IsNumber(j_id)) {
+        send_line(client->sock_fd, "START_EXAM_ERR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_id->valueint;
+    cJSON_Delete(root);
+
+    pthread_mutex_lock(&g_rooms_mutex);
+    ExamRoom *room = find_room_by_id(room_id);
+    pthread_mutex_unlock(&g_rooms_mutex);
+
+    if (!room) {
+        send_line(client->sock_fd, "START_EXAM_ERR", "{\"message\":\"Khong tim thay phong thi!\"}");
+        return;
+    }
+
+    // Chỉ Chủ phòng (Host) mới có quyền bấm bắt đầu
+    if (room->host_id != client->user_id) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Chu phong moi co quyen bat dau bai thi!\"}");
+        return;
+    }
+
+    if (room->status != ROOM_WAITING) {
+        send_line(client->sock_fd, "START_EXAM_ERR", "{\"message\":\"Phong thi da bat dau hoac da ket thuc!\"}");
+        return;
+    }
+
+    execute_start_exam(db, room, all_clients, max_clients);
+
+    char log_det[64];
+    snprintf(log_det, sizeof(log_det), "RoomID=%d (Manual Start)", room_id);
+    log_network_event(db, client, "START_EXAM", "OK", log_det);
+}
+
+void check_room_timers(sqlite3 *db, ClientSession all_clients[], int max_clients) {
+    time_t now = time(NULL);
+
+    for (int i = 0; i < g_room_count; i++) {
+        ExamRoom *r = &g_rooms[i];
+
+        // 1. Tự động bắt đầu thi khi đến giờ started_at
+        if (r->status == ROOM_WAITING && r->started_at > 0 && now >= r->started_at) {
+            execute_start_exam(db, r, all_clients, max_clients);
+            char log_det[64];
+            snprintf(log_det, sizeof(log_det), "RoomID=%d (Auto Start)", r->room_id);
+            log_network_event(db, NULL, "AUTO_START_EXAM", "OK", log_det);
+        }
+
+        // 2. Tự động đóng phòng khi đến giờ ended_at
+        if (r->status == ROOM_IN_PROGRESS && r->ended_at > 0 && now >= r->ended_at) {
+            pthread_mutex_lock(&r->room_lock);
+            r->status = ROOM_FINISHED;
+
+            const char *sql_fin = "UPDATE rooms SET status = 'finished' WHERE id = ?;";
+            sqlite3_stmt *stmt = NULL;
+            if (sqlite3_prepare_v2(db, sql_fin, -1, &stmt, NULL) == SQLITE_OK) {
+                sqlite3_bind_int(stmt, 1, r->room_id);
+                sqlite3_step(stmt);
+                sqlite3_finalize(stmt);
+            }
+
+            // (Thành viên 3 sẽ gắn thêm hàm tự động chấm điểm tất cả thí sinh chưa nộp tại đây!)
+            char msg[160];
+            snprintf(msg, sizeof(msg),
+                     "{\"room_id\":%d,\"message\":\"Phong thi da dong do het thoi gian!\"}",
+                     r->room_id);
+            for (int k = 0; k < r->participant_count; k++) {
+                if (r->participants[k].sock_fd > 0) {
+                    send_line(r->participants[k].sock_fd, "ROOM_CLOSED", msg);
+                }
+            }
+            pthread_mutex_unlock(&r->room_lock);
+
+            printf("[ROOM %d] Da tu dong dong phong do het gio (ended_at).\n", r->room_id);
+            broadcast_lobby_for_room(r, all_clients, max_clients);
+            log_network_event(db, NULL, "AUTO_CLOSE_ROOM", "OK", msg);
+        }
+    }
+}
+
+void handle_begin_exam(sqlite3 *db, ClientSession *client, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_id = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    if (!cJSON_IsNumber(j_id)) {
+        send_line(client->sock_fd, "BEGIN_EXAM_ERR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_id->valueint;
+    cJSON_Delete(root);
+
+    pthread_mutex_lock(&g_rooms_mutex);
+    ExamRoom *room = find_room_by_id(room_id);
+    pthread_mutex_unlock(&g_rooms_mutex);
+
+    if (!room) {
+        send_line(client->sock_fd, "BEGIN_EXAM_ERR", "{\"message\":\"Khong tim thay phong!\"}");
+        return;
+    }
+
+    time_t now = time(NULL);
+    if (room->status != ROOM_IN_PROGRESS || (room->ended_at > 0 && now >= room->ended_at)) {
+        send_line(client->sock_fd, "BEGIN_EXAM_ERR", "{\"message\":\"Phong thi chua mo hoac da ket thuc!\"}");
+        return;
+    }
+
+    pthread_mutex_lock(&room->room_lock);
+    Participant *p = NULL;
+    for (int i = 0; i < room->participant_count; i++) {
+        if (room->participants[i].user_id == client->user_id) {
+            p = &room->participants[i];
+            break;
+        }
+    }
+
+    if (!p) {
+        pthread_mutex_unlock(&room->room_lock);
+        send_line(client->sock_fd, "BEGIN_EXAM_ERR", "{\"message\":\"Ban can vao phong (JOIN_ROOM) truoc!\"}");
+        return;
+    }
+    if (p->is_submitted) {
+        pthread_mutex_unlock(&room->room_lock);
+        send_line(client->sock_fd, "BEGIN_EXAM_ERR", "{\"message\":\"Ban da nop bai roi!\"}");
+        return;
+    }
+    if (p->is_host && strcmp(room->room_type, "exam") == 0) {
+        pthread_mutex_unlock(&room->room_lock);
+        send_line(client->sock_fd, "BEGIN_EXAM_ERR", "{\"message\":\"Giang vien khong lam bai thi!\"}");
+        return;
+    }
+
+    // Bắt đầu tính giờ riêng cho thí sinh ngay tại giây phút bấm BEGIN_EXAM
+    if (p->started_at == 0) {
+        p->started_at = now;
+        struct tm tm_info;
+        localtime_r(&now, &tm_info);
+        char now_str[32];
+        strftime(now_str, sizeof(now_str), "%Y-%m-%d %H:%M:%S", &tm_info);
+
+        const char *sql_p = "UPDATE participants SET started_at = ? WHERE room_id = ? AND user_id = ?;";
+        sqlite3_stmt *stmt_p = NULL;
+        if (sqlite3_prepare_v2(db, sql_p, -1, &stmt_p, NULL) == SQLITE_OK) {
+            sqlite3_bind_text(stmt_p, 1, now_str, -1, SQLITE_STATIC);
+            sqlite3_bind_int(stmt_p, 2, room->room_id);
+            sqlite3_bind_int(stmt_p, 3, p->user_id);
+            sqlite3_step(stmt_p);
+            sqlite3_finalize(stmt_p);
+        }
+    }
+
+    int elapsed = (int)(now - p->started_at);
+    int rem_sec = (room->duration_minutes * 60) - elapsed;
+    if (room->ended_at > 0 && (room->ended_at - now) < rem_sec) {
+        rem_sec = (int)(room->ended_at - now);
+    }
+    if (rem_sec < 0) rem_sec = 0;
+
+    cJSON *res = cJSON_CreateObject();
+    cJSON_AddNumberToObject(res, "room_id", room->room_id);
+    cJSON_AddStringToObject(res, "room_name", room->room_name);
+    cJSON_AddNumberToObject(res, "remaining_seconds", rem_sec);
+    cJSON_AddItemToObject(res, "questions", build_public_questions_json(db, p));
+
+    char *res_str = cJSON_PrintUnformatted(res);
+    send_line(client->sock_fd, "BEGIN_EXAM_OK", res_str);
+    free(res_str);
+    cJSON_Delete(res);
+
+    pthread_mutex_unlock(&room->room_lock);
+
+    char log_det[64];
+    snprintf(log_det, sizeof(log_det), "RoomID=%d (Student started attempt)", room_id);
+    log_network_event(db, client, "BEGIN_EXAM", "OK", log_det);
 }

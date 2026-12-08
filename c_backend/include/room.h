@@ -36,6 +36,7 @@ typedef struct {
     time_t started_at;
     int duration_seconds;
     time_t submitted_at;
+    int tab_switches; // Phat hien gian lan roi tab
 } Participant;
 
 typedef struct {
@@ -113,5 +114,9 @@ void check_room_timers(sqlite3 *db, ClientSession all_clients[], int max_clients
 
 void handle_begin_exam(sqlite3 *db, ClientSession *client, const char *payload);
 
+extern ExamRoom g_rooms[MAX_ROOMS];
+extern int g_room_count;
+extern pthread_mutex_t g_rooms_mutex;
+ExamRoom *find_room_by_id(int room_id);
 
 #endif

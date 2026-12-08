@@ -6,9 +6,9 @@
 #include <string.h>
 
 
-static ExamRoom g_rooms[MAX_ROOMS];
-static int g_room_count = 0;
-static pthread_mutex_t g_rooms_mutex = PTHREAD_MUTEX_INITIALIZER;
+ExamRoom g_rooms[MAX_ROOMS];
+int g_room_count = 0;
+pthread_mutex_t g_rooms_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 // Chuyển chuỗi "YYYY-MM-DD HH:MM:SS" sang time_t (tránh lỗi implicit strptime trên C11)
 static time_t parse_datetime_str(const char *str) {
@@ -385,7 +385,7 @@ void handle_list_rooms(ClientSession *client, const char *payload) {
 }
 
 // Tìm phòng theo room_id trong RAM
-static ExamRoom *find_room_by_id(int room_id) {
+ExamRoom *find_room_by_id(int room_id) {
     for (int i = 0; i < g_room_count; i++) {
         if (g_rooms[i].room_id == room_id) return &g_rooms[i];
     }

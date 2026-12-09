@@ -94,8 +94,8 @@ def run_tests():
         "question_category": "all",
         "duration_minutes": 15,
         "easy_count": 2, "medium_count": 1, "hard_count": 1,
-        "started_at": "2026-11-27 20:00:00",
-        "ended_at": "2026-11-27 21:00:00",
+        "started_at": "2026-12-27 20:00:00",
+        "ended_at": "2026-12-27 21:00:00",
         "allowed_users": ["sinhvien1"],
         "is_public": 0
     })

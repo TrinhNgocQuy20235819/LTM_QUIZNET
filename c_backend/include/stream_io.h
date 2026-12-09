@@ -3,17 +3,18 @@
 
 #include <stddef.h>
 
-#define MAX_RECV_BUF 16384
+#define MAX_RECV_BUF 65536
 #define MAX_USERNAME 64
 #define MAX_ROLE     32
 
 // Cấu trúc lưu thông tin kết nối & phiên làm việc của mỗi Client Socket
 typedef struct {
     int sock_fd;
+    int is_websocket; // 0: Raw TCP / HTTP thường, 1: WebSocket đã Handshake
     char ip_addr[32];
     int port;
 
-    // Bộ đệm phục vụ xử lý truyền dòng (TCP Byte-Stream Framing)
+    // Bộ đệm phục vụ xử lý truyền dòng / WebSocket frame
     char recv_buf[MAX_RECV_BUF];
     int buf_len;
 
@@ -21,41 +22,24 @@ typedef struct {
     int is_logged_in;
     int user_id;
     char username[MAX_USERNAME];
-    char role[MAX_ROLE]; // "admin" hoặc "student"
+    char role[MAX_ROLE]; // "student", "teacher" hoặc "admin"
 } ClientSession;
 
-/**
- * Khởi tạo lại trạng thái mặc định cho một slot ClientSession
- */
+// ===== Xử lý truyền dòng TCP & WebSocket tự động =====
 void init_client_session(ClientSession *client);
-
-/**
- * Gửi toàn bộ mảng byte qua TCP socket (xử lý trường hợp send() chỉ gửi được 1 phần)
- * Trả về 0 nếu thành công, -1 nếu lỗi/ngắt kết nối
- */
-int send_all(int sock_fd, const char *data, size_t len);
-
-/**
- * Đóng gói và gửi một thông điệp theo chuẩn giao thức dòng: COMMAND|JSON_PAYLOAD\n
- */
+void set_fd_websocket(int fd, int is_ws);
+int send_all(int sock_fd, const void *data, size_t len);
 int send_line(int sock_fd, const char *cmd, const char *json_payload);
-
-/**
- * Đọc dữ liệu mới từ socket vào bộ đệm của client.
- * Trả về:
- *   > 0: số byte vừa nhận được
- *     0: client đã đóng kết nối (FIN)
- *    -1: lỗi socket
- */
 int read_into_buffer(ClientSession *client);
-
-/**
- * Trích xuất 1 dòng hoàn chỉnh (kết thúc bằng '\n') từ recv_buf của client.
- * Tự động loại bỏ '\r' nếu client gửi '\r\n' (ví dụ telnet/netcat).
- * Trả về:
- *   1: đã lấy được 1 dòng hợp lệ vào out_line
- *   0: chưa đủ 1 dòng hoàn chỉnh (cần đợi các gói TCP tiếp theo)
- */
 int extract_line(ClientSession *client, char *out_line, size_t max_len);
+
+// ===== Tiện ích HTTP/1.1 & WebSocket RFC 6455 (tích hợp từ TV1) =====
+int get_http_header(const char *headers, const char *key, char *out_val, size_t max_len);
+void http_send_response(int fd, int status_code, const char *status_text, const char *content_type, const void *body, size_t body_len);
+void http_send_error(int fd, int status_code, const char *detail);
+void http_serve_static_file(int fd, const char *rel_path);
+int ws_perform_handshake(int fd, const char *sec_ws_key);
+int ws_send_text(int fd, const char *text);
+int ws_extract_frame(ClientSession *c, char *out_msg, size_t max_len, int *out_opcode);
 
 #endif

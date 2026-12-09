@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
@@ -17,14 +18,15 @@
 #include "room.h"
 #include "exam_engine.h"
 #include "analytics.h"
-#include "analytics.h"
 #include "admin.h"
 
 #define SERVER_PORT 9000
+#define WEB_PORT 8000
 #define MAX_CLIENTS 128
 
 static sqlite3 *g_db = NULL;
 static ClientSession g_clients[MAX_CLIENTS];
+static int g_is_http[MAX_CLIENTS] = {0};
 
 // Bộ phân giải lệnh giao thức truyền dòng: COMMAND|JSON_PAYLOAD
 void dispatch_command(ClientSession *client, char *line) {
@@ -115,6 +117,53 @@ void dispatch_command(ClientSession *client, char *line) {
     }
 }
 
+static void process_http_or_ws(ClientSession *c) {
+    char *header_end = strstr(c->recv_buf, "\r\n\r\n");
+    if (!header_end) return;
+
+    size_t header_len = (size_t)(header_end - c->recv_buf) + 4;
+    char headers_copy[8192];
+    size_t hcopy_len = (header_len < sizeof(headers_copy) - 1) ? header_len : (sizeof(headers_copy) - 1);
+    memcpy(headers_copy, c->recv_buf, hcopy_len);
+    headers_copy[hcopy_len] = '\0';
+
+    char method[16] = "", uri[1024] = "", path[512] = "", upgrade_hdr[64] = "";
+    sscanf(headers_copy, "%15s %1023s", method, uri);
+
+    // Tách bỏ phần ?query= nếu trình duyệt có gửi kèm
+    char *qmark = strchr(uri, '?');
+    if (qmark) {
+        size_t plen = (size_t)(qmark - uri);
+        if (plen >= sizeof(path)) plen = sizeof(path) - 1;
+        memcpy(path, uri, plen);
+        path[plen] = '\0';
+    } else {
+        snprintf(path, sizeof(path), "%s", uri);
+    }
+
+    // Nâng cấp sang WebSocket nếu trình duyệt gửi Upgrade: websocket
+    if (get_http_header(headers_copy, "Upgrade", upgrade_hdr, sizeof(upgrade_hdr)) && strcasecmp(upgrade_hdr, "websocket") == 0) {
+        char sec_key[128] = "";
+        get_http_header(headers_copy, "Sec-WebSocket-Key", sec_key, sizeof(sec_key));
+        if (ws_perform_handshake(c->sock_fd, sec_key) == 0) {
+            c->buf_len = 0; c->recv_buf[0] = '\0';
+            c->is_websocket = 1;
+            set_fd_websocket(c->sock_fd, 1);
+            send_line(c->sock_fd, "WELCOME", "{\"message\":\"WebSocket C ket noi thanh cong!\"}");
+            return;
+        }
+    } else if (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0) {
+        http_serve_static_file(c->sock_fd, "static/index.html");
+    } else if (strncmp(path, "/static/", 8) == 0) {
+        http_serve_static_file(c->sock_fd, path + 1);
+    } else {
+        http_send_error(c->sock_fd, 404, "Not found");
+    }
+
+    close(c->sock_fd);
+    init_client_session(c);
+}
+
 /**
  * Điểm khởi chạy chính của C TCP Socket Server:
  * Khởi tạo SQLite, nạp phòng thi, mở Master Socket (Port 9000) và chạy vòng lặp I/O Multiplexing select().
@@ -166,6 +215,22 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    // Mở thêm Socket cổng 8000 phục vụ HTTP Static & WebSocket cho Trình duyệt Web
+    int http_fd = socket(AF_INET, SOCK_STREAM, 0);
+    setsockopt(http_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    struct sockaddr_in web_addr;
+    memset(&web_addr, 0, sizeof(web_addr));
+    web_addr.sin_family = AF_INET;
+    web_addr.sin_addr.s_addr = INADDR_ANY;
+    web_addr.sin_port = htons(WEB_PORT);
+
+    if (bind(http_fd, (struct sockaddr *)&web_addr, sizeof(web_addr)) < 0 || listen(http_fd, 32) < 0) {
+        perror("web port 8000 bind/listen failed");
+        close(master_fd);
+        return 1;
+    }
+    printf("  WEB & WEBSOCKET SERVER DANG CHAY TAI http://127.0.0.1:%d\n", WEB_PORT);
+
     printf("============================================================\n");
     printf("  QUIZNET PRO - C TCP SOCKET SERVER DANG CHAY TAI PORT %d\n", SERVER_PORT);
     printf("  Giao thuc: Line-delimited Byte Stream (CMD|JSON_PAYLOAD\\n)\n");
@@ -178,7 +243,9 @@ int main(int argc, char *argv[]) {
     while (1) {
         FD_ZERO(&read_fds);
         FD_SET(master_fd, &read_fds);
+        FD_SET(http_fd, &read_fds);
         int max_fd = master_fd;
+        if (http_fd > max_fd) max_fd = http_fd;
 
         for (int i = 0; i < MAX_CLIENTS; i++) {
             int sd = g_clients[i].sock_fd;
@@ -204,7 +271,7 @@ int main(int argc, char *argv[]) {
             check_room_timers(g_db, g_clients, MAX_CLIENTS);
         }
 
-        // Có kết nối mới tới Master Socket
+        // Có kết nối mới tới Master Socket (Raw TCP - Port 9000)
         if (FD_ISSET(master_fd, &read_fds)) {
             struct sockaddr_in cli_addr;
             socklen_t addrlen = sizeof(cli_addr);
@@ -215,20 +282,45 @@ int main(int argc, char *argv[]) {
                 for (int i = 0; i < MAX_CLIENTS; i++) {
                     if (g_clients[i].sock_fd == -1) {
                         init_client_session(&g_clients[i]);
+                        g_is_http[i] = 0;
                         g_clients[i].sock_fd = new_fd;
                         inet_ntop(AF_INET, &cli_addr.sin_addr, g_clients[i].ip_addr, sizeof(g_clients[i].ip_addr));
                         g_clients[i].port = ntohs(cli_addr.sin_port);
 
                         printf("[CONNECT] Client moi ket noi: %s:%d (FD=%d)\n",
                                g_clients[i].ip_addr, g_clients[i].port, new_fd);
+                        log_network_event(g_db, &g_clients[i], "SOCKET_CONNECT", "OPEN", "Client TCP ket noi");
                         send_line(new_fd, "WELCOME", "{\"message\":\"Ket noi thanh cong toi QuizNet C Server!\"}");
-                        log_network_event(g_db, &g_clients[i], "SOCKET_CONNECT", "OK", "Client ket noi moi");
                         added = 1;
                         break;
                     }
                 }
                 if (!added) {
-                    send_line(new_fd, "SERVER_FULL", "{\"message\":\"May chu da day ket noi!\"}");
+                    close(new_fd);
+                }
+            }
+        }
+
+        // Có kết nối mới tới Web/WS Socket (HTTP & WebSocket - Port 8000)
+        if (FD_ISSET(http_fd, &read_fds)) {
+            struct sockaddr_in cli_addr;
+            socklen_t addrlen = sizeof(cli_addr);
+            int new_fd = accept(http_fd, (struct sockaddr *)&cli_addr, &addrlen);
+
+            if (new_fd >= 0) {
+                int added = 0;
+                for (int i = 0; i < MAX_CLIENTS; i++) {
+                    if (g_clients[i].sock_fd == -1) {
+                        init_client_session(&g_clients[i]);
+                        g_is_http[i] = 1;
+                        g_clients[i].sock_fd = new_fd;
+                        inet_ntop(AF_INET, &cli_addr.sin_addr, g_clients[i].ip_addr, sizeof(g_clients[i].ip_addr));
+                        g_clients[i].port = ntohs(cli_addr.sin_port);
+                        added = 1;
+                        break;
+                    }
+                }
+                if (!added) {
                     close(new_fd);
                 }
             }
@@ -247,8 +339,27 @@ int main(int argc, char *argv[]) {
                     handle_client_disconnect_from_rooms(g_db, sd);
                     close(sd);
                     init_client_session(&g_clients[i]);
+                    g_is_http[i] = 0;
+                } else if (g_is_http[i] && !g_clients[i].is_websocket) {
+                    process_http_or_ws(&g_clients[i]);
+                    if (g_clients[i].sock_fd == -1) {
+                        g_is_http[i] = 0;
+                    }
+                } else if (g_clients[i].is_websocket) {
+                    int opcode = 0;
+                    while (ws_extract_frame(&g_clients[i], line_buf, sizeof(line_buf), &opcode)) {
+                        if (opcode == 0x8) { // WebSocket Close Frame
+                            handle_client_disconnect_from_rooms(g_db, sd);
+                            close(sd);
+                            init_client_session(&g_clients[i]);
+                            g_is_http[i] = 0;
+                            break;
+                        } else if (opcode == 0x1 || opcode == 0x2) {
+                            dispatch_command(&g_clients[i], line_buf);
+                        }
+                    }
                 } else {
-                    // Tách từng dòng hoàn chỉnh (xử lý dính gói / phân mảnh)
+                    // Tách từng dòng hoàn chỉnh (Raw TCP: xử lý dính gói / phân mảnh)
                     while (extract_line(&g_clients[i], line_buf, sizeof(line_buf))) {
                         dispatch_command(&g_clients[i], line_buf);
                     }
@@ -259,5 +370,6 @@ int main(int argc, char *argv[]) {
 
     sqlite3_close(g_db);
     close(master_fd);
+    close(http_fd);
     return 0;
 }

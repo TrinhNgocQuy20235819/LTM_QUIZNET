@@ -15,6 +15,8 @@
 #include "db_init.h"
 #include "logger.h"
 #include "room.h"
+#include "exam_engine.h"
+#include "analytics.h"
 
 #define SERVER_PORT 9000
 #define MAX_CLIENTS 128
@@ -81,9 +83,8 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_start_exam(g_db, client, g_clients, MAX_CLIENTS, payload);
     } else if (strcmp(cmd, "BEGIN_EXAM") == 0) {
         handle_begin_exam(g_db, client, payload);
-    }
     
-    // ===== NHÓM LỆNH THÀNH VIÊN 3: EXAM ENGINE =====
+    // ===== NHÓM LỆNH THÀNH VIÊN 3: EXAM ENGINE & ANALYTICS =====
     } else if (strcmp(cmd, "UPDATE_ANSWER") == 0) {
         handle_update_answer(g_db, client, payload);
     } else if (strcmp(cmd, "SUBMIT_EXAM") == 0) {
@@ -92,6 +93,13 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_get_room_results(g_db, client, payload);
     } else if (strcmp(cmd, "TAB_SWITCH") == 0) {
         handle_tab_switch(g_db, client, payload);
+    } else if (strcmp(cmd, "GET_HISTORY") == 0) {
+        handle_get_history(g_db, client, payload);
+    } else if (strcmp(cmd, "GET_HISTORY_DETAIL") == 0) {
+        handle_get_history_detail(g_db, client, payload);
+    } else if (strcmp(cmd, "GET_ANALYTICS") == 0) {
+        handle_get_analytics(g_db, client);
+    }
     else {
         send_line(client->sock_fd, "UNKNOWN_CMD", "{\"message\":\"Lenh khong duoc ho tro\"}");
     }

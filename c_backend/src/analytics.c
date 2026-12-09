@@ -3,175 +3,261 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
-void handle_get_history(sqlite3 *db, ClientSession *client) {
+void handle_get_history(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
-        send_line(client->sock_fd, "ERROR", "{\"message\":\"Chua dang nhap\"}");
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
         return;
     }
 
+    const char *type_filter = "all";
+    cJSON *root = cJSON_Parse(payload);
+    if (root) {
+        const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "room_type"));
+        if (t && strlen(t) > 0) type_filter = t;
+    }
+
     const char *sql =
-        "SELECT id, exam_type, room_code, title, total_questions, correct_count, score, duration_seconds, completed_at "
-        "FROM exam_history WHERE user_name = ? ORDER BY completed_at DESC;";
+        "SELECT p.id, p.room_id, r.room_name, r.room_type, r.question_category, "
+        "       p.score, p.correct_count, p.wrong_count, p.unanswered_count, p.total_questions, "
+        "       p.duration_seconds, IFNULL(p.submitted_at, '') "
+        "FROM participants p "
+        "JOIN rooms r ON p.room_id = r.id "
+        "WHERE p.user_id = ? AND p.is_submitted = 1 "
+        "  AND (? = 'all' OR r.room_type = ?) "
+        "ORDER BY p.submitted_at DESC;";
+
     sqlite3_stmt *stmt = NULL;
     cJSON *arr = cJSON_CreateArray();
 
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
-        sqlite3_bind_text(stmt, 1, client->username, -1, SQLITE_STATIC);
+        sqlite3_bind_int(stmt, 1, client->user_id);
+        sqlite3_bind_text(stmt, 2, type_filter, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 3, type_filter, -1, SQLITE_STATIC);
+
         while (sqlite3_step(stmt) == SQLITE_ROW) {
             cJSON *item = cJSON_CreateObject();
-            cJSON_AddNumberToObject(item, "id", sqlite3_column_int(stmt, 0));
-            cJSON_AddStringToObject(item, "exam_type", (const char *)sqlite3_column_text(stmt, 1));
-            const char *rc = (const char *)sqlite3_column_text(stmt, 2);
-            if (rc) cJSON_AddStringToObject(item, "room_code", rc);
-            cJSON_AddStringToObject(item, "title", (const char *)sqlite3_column_text(stmt, 3));
-            cJSON_AddNumberToObject(item, "total_questions", sqlite3_column_int(stmt, 4));
-            cJSON_AddNumberToObject(item, "correct_count", sqlite3_column_int(stmt, 5));
-            cJSON_AddNumberToObject(item, "score", sqlite3_column_double(stmt, 6));
-            cJSON_AddNumberToObject(item, "duration_seconds", sqlite3_column_int(stmt, 7));
-            cJSON_AddStringToObject(item, "completed_at", (const char *)sqlite3_column_text(stmt, 8));
+            cJSON_AddNumberToObject(item, "participant_id", sqlite3_column_int(stmt, 0));
+            cJSON_AddNumberToObject(item, "room_id", sqlite3_column_int(stmt, 1));
+            cJSON_AddStringToObject(item, "room_name", (const char *)sqlite3_column_text(stmt, 2));
+            cJSON_AddStringToObject(item, "room_type", (const char *)sqlite3_column_text(stmt, 3));
+            cJSON_AddStringToObject(item, "question_category", (const char *)sqlite3_column_text(stmt, 4));
+            cJSON_AddNumberToObject(item, "score", sqlite3_column_double(stmt, 5));
+            cJSON_AddNumberToObject(item, "correct_count", sqlite3_column_int(stmt, 6));
+            cJSON_AddNumberToObject(item, "wrong_count", sqlite3_column_int(stmt, 7));
+            cJSON_AddNumberToObject(item, "unanswered_count", sqlite3_column_int(stmt, 8));
+            cJSON_AddNumberToObject(item, "total_questions", sqlite3_column_int(stmt, 9));
+            cJSON_AddNumberToObject(item, "duration_seconds", sqlite3_column_int(stmt, 10));
+            cJSON_AddStringToObject(item, "submitted_at", (const char *)sqlite3_column_text(stmt, 11));
             cJSON_AddItemToArray(arr, item);
         }
         sqlite3_finalize(stmt);
     }
 
     cJSON *res = cJSON_CreateObject();
+    cJSON_AddNumberToObject(res, "total", cJSON_GetArraySize(arr));
     cJSON_AddItemToObject(res, "history", arr);
+
     char *out = cJSON_PrintUnformatted(res);
     send_line(client->sock_fd, "HISTORY_LIST", out);
     free(out);
     cJSON_Delete(res);
+    if (root) cJSON_Delete(root);
 }
 
 void handle_get_history_detail(sqlite3 *db, ClientSession *client, const char *payload) {
-    if (!client->is_logged_in) return;
-    cJSON *root = cJSON_Parse(payload);
-    if (!root) return;
-    cJSON *j_hid = cJSON_GetObjectItemCaseSensitive(root, "history_id");
-    if (!cJSON_IsNumber(j_hid)) {
-        cJSON_Delete(root);
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
         return;
     }
-    int hid = j_hid->valueint;
 
-    const char *sql = "SELECT id, title, score, correct_count, total_questions, details_json FROM exam_history WHERE id = ? AND user_name = ?;";
-    sqlite3_stmt *stmt = NULL;
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
-        sqlite3_bind_int(stmt, 1, hid);
-        sqlite3_bind_text(stmt, 2, client->username, -1, SQLITE_STATIC);
-        if (sqlite3_step(stmt) == SQLITE_ROW) {
-            cJSON *res = cJSON_CreateObject();
-            cJSON_AddNumberToObject(res, "id", sqlite3_column_int(stmt, 0));
-            cJSON_AddStringToObject(res, "title", (const char *)sqlite3_column_text(stmt, 1));
-            cJSON_AddNumberToObject(res, "score", sqlite3_column_double(stmt, 2));
-            cJSON_AddNumberToObject(res, "correct_count", sqlite3_column_int(stmt, 3));
-            cJSON_AddNumberToObject(res, "total_questions", sqlite3_column_int(stmt, 4));
-            const char *det_raw = (const char *)sqlite3_column_text(stmt, 5);
-            cJSON *det_parsed = det_raw ? cJSON_Parse(det_raw) : cJSON_CreateObject();
-            cJSON_AddItemToObject(res, "details", det_parsed ? det_parsed : cJSON_CreateObject());
-
-            char *out = cJSON_PrintUnformatted(res);
-            send_line(client->sock_fd, "HISTORY_DETAIL", out);
-            free(out);
-            cJSON_Delete(res);
-        }
-        sqlite3_finalize(stmt);
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_pid = root ? cJSON_GetObjectItemCaseSensitive(root, "participant_id") : NULL;
+    if (!cJSON_IsNumber(j_pid)) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Thieu participant_id!\"}");
+        if (root) cJSON_Delete(root);
+        return;
     }
+    int pid = j_pid->valueint;
     cJSON_Delete(root);
+
+    const char *sql =
+        "SELECT p.id, r.room_name, p.score, p.correct_count, p.wrong_count, p.unanswered_count, "
+        "       p.total_questions, p.duration_seconds, p.question_ids_json, p.answers_json "
+        "FROM participants p "
+        "JOIN rooms r ON p.room_id = r.id "
+        "WHERE p.id = ? AND p.user_id = ? AND p.is_submitted = 1;";
+
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) return;
+
+    sqlite3_bind_int(stmt, 1, pid);
+    sqlite3_bind_int(stmt, 2, client->user_id);
+
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        cJSON *res = cJSON_CreateObject();
+        cJSON_AddNumberToObject(res, "participant_id", sqlite3_column_int(stmt, 0));
+        cJSON_AddStringToObject(res, "room_name", (const char *)sqlite3_column_text(stmt, 1));
+        cJSON_AddNumberToObject(res, "score", sqlite3_column_double(stmt, 2));
+        cJSON_AddNumberToObject(res, "correct_count", sqlite3_column_int(stmt, 3));
+        cJSON_AddNumberToObject(res, "wrong_count", sqlite3_column_int(stmt, 4));
+        cJSON_AddNumberToObject(res, "unanswered_count", sqlite3_column_int(stmt, 5));
+        cJSON_AddNumberToObject(res, "total_questions", sqlite3_column_int(stmt, 6));
+        cJSON_AddNumberToObject(res, "duration_seconds", sqlite3_column_int(stmt, 7));
+
+        cJSON *qids_arr = cJSON_Parse((const char *)sqlite3_column_text(stmt, 8));
+        cJSON *ans_obj = cJSON_Parse((const char *)sqlite3_column_text(stmt, 9));
+        cJSON *details = cJSON_CreateArray();
+
+        if (cJSON_IsArray(qids_arr)) {
+            const char *sql_q =
+                "SELECT id, content, option_a, option_b, option_c, option_d, correct_answer, difficulty, category, IFNULL(explanation, '') "
+                "FROM questions WHERE id = ?;";
+            sqlite3_stmt *st_q = NULL;
+            if (sqlite3_prepare_v2(db, sql_q, -1, &st_q, NULL) == SQLITE_OK) {
+                int n = cJSON_GetArraySize(qids_arr);
+                for (int i = 0; i < n; i++) {
+                    int qid = cJSON_GetArrayItem(qids_arr, i)->valueint;
+                    sqlite3_reset(st_q);
+                    sqlite3_bind_int(st_q, 1, qid);
+                    if (sqlite3_step(st_q) == SQLITE_ROW) {
+                        char qid_key[16];
+                        snprintf(qid_key, sizeof(qid_key), "%d", qid);
+                        const char *u_ans = ans_obj ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ans_obj, qid_key)) : NULL;
+                        const char *c_ans = (const char *)sqlite3_column_text(st_q, 6);
+                        int is_ok = (u_ans && c_ans && toupper((unsigned char)u_ans[0]) == toupper((unsigned char)c_ans[0])) ? 1 : 0;
+
+                        cJSON *item = cJSON_CreateObject();
+                        cJSON_AddNumberToObject(item, "question_id", qid);
+                        cJSON_AddStringToObject(item, "content", (const char *)sqlite3_column_text(st_q, 1));
+                        cJSON_AddStringToObject(item, "option_a", (const char *)sqlite3_column_text(st_q, 2));
+                        cJSON_AddStringToObject(item, "option_b", (const char *)sqlite3_column_text(st_q, 3));
+                        cJSON_AddStringToObject(item, "option_c", (const char *)sqlite3_column_text(st_q, 4));
+                        cJSON_AddStringToObject(item, "option_d", (const char *)sqlite3_column_text(st_q, 5));
+                        cJSON_AddStringToObject(item, "user_answer", u_ans ? u_ans : "");
+                        cJSON_AddStringToObject(item, "correct_answer", c_ans ? c_ans : "");
+                        cJSON_AddBoolToObject(item, "is_correct", is_ok);
+                        cJSON_AddStringToObject(item, "difficulty", (const char *)sqlite3_column_text(st_q, 7));
+                        cJSON_AddStringToObject(item, "category", (const char *)sqlite3_column_text(st_q, 8));
+                        cJSON_AddStringToObject(item, "explanation", (const char *)sqlite3_column_text(st_q, 9));
+                        cJSON_AddItemToArray(details, item);
+                    }
+                }
+                sqlite3_finalize(st_q);
+            }
+        }
+        if (qids_arr) cJSON_Delete(qids_arr);
+        if (ans_obj) cJSON_Delete(ans_obj);
+
+        cJSON_AddItemToObject(res, "details", details);
+        char *out = cJSON_PrintUnformatted(res);
+        send_line(client->sock_fd, "HISTORY_DETAIL", out);
+        free(out);
+        cJSON_Delete(res);
+    } else {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Khong tim thay bai thi!\"}");
+    }
+    sqlite3_finalize(stmt);
 }
 
 void handle_get_analytics(sqlite3 *db, ClientSession *client) {
     if (!client->is_logged_in) {
-        send_line(client->sock_fd, "ERROR", "{\"message\":\"Chua dang nhap\"}");
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
         return;
     }
 
     const char *sql =
-        "SELECT id, title, completed_at, score, correct_count, total_questions, details_json "
-        "FROM exam_history WHERE user_name = ? ORDER BY completed_at ASC;";
-    sqlite3_stmt *stmt = NULL;
+        "SELECT r.room_name, p.score, p.correct_count, p.wrong_count, p.unanswered_count, "
+        "       p.total_questions, IFNULL(p.submitted_at, ''), p.question_ids_json, p.answers_json "
+        "FROM participants p "
+        "JOIN rooms r ON p.room_id = r.id "
+        "WHERE p.user_id = ? AND p.is_submitted = 1 "
+        "ORDER BY p.submitted_at ASC;";
 
     int total_exams = 0;
-    double sum_score = 0.0, highest_score = 0.0;
-    int total_correct = 0, total_q = 0;
-    int easy_c = 0, easy_t = 0, med_c = 0, med_t = 0, hard_c = 0, hard_t = 0;
+    double sum_score = 0.0, max_score = 0.0;
+    int sum_correct = 0, sum_wrong = 0, sum_unanswered = 0, sum_questions = 0;
+
+    int easy_total = 0, easy_ok = 0;
+    int med_total = 0, med_ok = 0;
+    int hard_total = 0, hard_ok = 0;
 
     cJSON *trend_arr = cJSON_CreateArray();
+    sqlite3_stmt *stmt = NULL;
+    sqlite3_stmt *st_q = NULL;
+    sqlite3_prepare_v2(db, "SELECT difficulty, correct_answer FROM questions WHERE id = ?;", -1, &st_q, NULL);
 
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
-        sqlite3_bind_text(stmt, 1, client->username, -1, SQLITE_STATIC);
+        sqlite3_bind_int(stmt, 1, client->user_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
-            int id = sqlite3_column_int(stmt, 0);
-            const char *title = (const char *)sqlite3_column_text(stmt, 1);
-            const char *date = (const char *)sqlite3_column_text(stmt, 2);
-            double sc = sqlite3_column_double(stmt, 3);
-            int cc = sqlite3_column_int(stmt, 4);
-            int tq = sqlite3_column_int(stmt, 5);
-            const char *det_str = (const char *)sqlite3_column_text(stmt, 6);
+            const char *rname = (const char *)sqlite3_column_text(stmt, 0);
+            double sc = sqlite3_column_double(stmt, 1);
+            int c_cnt = sqlite3_column_int(stmt, 2);
+            int w_cnt = sqlite3_column_int(stmt, 3);
+            int u_cnt = sqlite3_column_int(stmt, 4);
+            int t_cnt = sqlite3_column_int(stmt, 5);
+            const char *sub_at = (const char *)sqlite3_column_text(stmt, 6);
 
             total_exams++;
             sum_score += sc;
-            if (sc > highest_score) highest_score = sc;
-            total_correct += cc;
-            total_q += tq;
+            if (sc > max_score) max_score = sc;
+            sum_correct += c_cnt;
+            sum_wrong += w_cnt;
+            sum_unanswered += u_cnt;
+            sum_questions += t_cnt;
 
             cJSON *pt = cJSON_CreateObject();
-            cJSON_AddNumberToObject(pt, "id", id);
-            cJSON_AddStringToObject(pt, "title", title ? title : "");
-            cJSON_AddStringToObject(pt, "date", date ? date : "");
+            cJSON_AddStringToObject(pt, "label", rname ? rname : "");
             cJSON_AddNumberToObject(pt, "score", sc);
-            cJSON_AddNumberToObject(pt, "correct_count", cc);
-            cJSON_AddNumberToObject(pt, "total_questions", tq);
+            cJSON_AddStringToObject(pt, "date", sub_at ? sub_at : "");
             cJSON_AddItemToArray(trend_arr, pt);
 
-            if (det_str) {
-                cJSON *det = cJSON_Parse(det_str);
-                cJSON *qs = det ? cJSON_GetObjectItemCaseSensitive(det, "questions") : NULL;
-                if (cJSON_IsArray(qs)) {
-                    int q_len = cJSON_GetArraySize(qs);
-                    for (int i = 0; i < q_len; i++) {
-                        cJSON *q = cJSON_GetArrayItem(qs, i);
-                        const char *diff = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(q, "difficulty"));
-                        cJSON *ok = cJSON_GetObjectItemCaseSensitive(q, "is_correct");
-                        int is_ok = cJSON_IsTrue(ok) ? 1 : 0;
-                        if (diff && strcmp(diff, "easy") == 0) {
-                            easy_t++; if (is_ok) easy_c++;
-                        } else if (diff && strcmp(diff, "hard") == 0) {
-                            hard_t++; if (is_ok) hard_c++;
-                        } else {
-                            med_t++; if (is_ok) med_c++;
-                        }
+            // Tính tỷ lệ chính xác theo từng độ khó cho Bar Chart
+            cJSON *qids_arr = cJSON_Parse((const char *)sqlite3_column_text(stmt, 7));
+            cJSON *ans_obj = cJSON_Parse((const char *)sqlite3_column_text(stmt, 8));
+            if (st_q && cJSON_IsArray(qids_arr)) {
+                int n = cJSON_GetArraySize(qids_arr);
+                for (int i = 0; i < n; i++) {
+                    int qid = cJSON_GetArrayItem(qids_arr, i)->valueint;
+                    sqlite3_reset(st_q);
+                    sqlite3_bind_int(st_q, 1, qid);
+                    if (sqlite3_step(st_q) == SQLITE_ROW) {
+                        const char *diff = (const char *)sqlite3_column_text(st_q, 0);
+                        const char *c_ans = (const char *)sqlite3_column_text(st_q, 1);
+                        char key[16];
+                        snprintf(key, sizeof(key), "%d", qid);
+                        const char *u_ans = ans_obj ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ans_obj, key)) : NULL;
+                        int is_ok = (u_ans && c_ans && toupper((unsigned char)u_ans[0]) == toupper((unsigned char)c_ans[0])) ? 1 : 0;
+
+                        if (diff && strcmp(diff, "easy") == 0) { easy_total++; easy_ok += is_ok; }
+                        else if (diff && strcmp(diff, "medium") == 0) { med_total++; med_ok += is_ok; }
+                        else if (diff && strcmp(diff, "hard") == 0) { hard_total++; hard_ok += is_ok; }
                     }
                 }
-                if (det) cJSON_Delete(det);
             }
+            if (qids_arr) cJSON_Delete(qids_arr);
+            if (ans_obj) cJSON_Delete(ans_obj);
         }
         sqlite3_finalize(stmt);
     }
-
-    double avg_score = (total_exams > 0) ? ((int)((sum_score / total_exams) * 100 + 0.5) / 100.0) : 0.0;
-    double acc = (total_q > 0) ? ((int)(((double)total_correct / total_q) * 1000 + 0.5) / 10.0) : 0.0;
-
-    cJSON *diff_stats = cJSON_CreateObject();
-    cJSON *e_obj = cJSON_CreateObject(); cJSON_AddNumberToObject(e_obj, "correct", easy_c); cJSON_AddNumberToObject(e_obj, "total", easy_t);
-    cJSON *m_obj = cJSON_CreateObject(); cJSON_AddNumberToObject(m_obj, "correct", med_c); cJSON_AddNumberToObject(m_obj, "total", med_t);
-    cJSON *h_obj = cJSON_CreateObject(); cJSON_AddNumberToObject(h_obj, "correct", hard_c); cJSON_AddNumberToObject(h_obj, "total", hard_t);
-    cJSON_AddItemToObject(diff_stats, "easy", e_obj);
-    cJSON_AddItemToObject(diff_stats, "medium", m_obj);
-    cJSON_AddItemToObject(diff_stats, "hard", h_obj);
-
-    cJSON *dist = cJSON_CreateObject();
-    cJSON_AddNumberToObject(dist, "correct", total_correct);
-    cJSON_AddNumberToObject(dist, "wrong", total_q - total_correct);
+    if (st_q) sqlite3_finalize(st_q);
 
     cJSON *res = cJSON_CreateObject();
     cJSON_AddNumberToObject(res, "total_exams", total_exams);
-    cJSON_AddNumberToObject(res, "avg_score", avg_score);
-    cJSON_AddNumberToObject(res, "highest_score", highest_score);
-    cJSON_AddNumberToObject(res, "overall_accuracy", acc);
+    cJSON_AddNumberToObject(res, "avg_score", total_exams > 0 ? ((int)((sum_score / total_exams) * 100 + 0.5) / 100.0) : 0.0);
+    cJSON_AddNumberToObject(res, "max_score", max_score);
+    cJSON_AddNumberToObject(res, "overall_accuracy", sum_questions > 0 ? ((int)(((double)sum_correct / sum_questions) * 1000 + 0.5) / 10.0) : 0.0);
+    cJSON_AddNumberToObject(res, "total_correct", sum_correct);
+    cJSON_AddNumberToObject(res, "total_wrong", sum_wrong);
+    cJSON_AddNumberToObject(res, "total_unanswered", sum_unanswered);
+
+    cJSON *diff_acc = cJSON_CreateObject();
+    cJSON_AddNumberToObject(diff_acc, "easy", easy_total > 0 ? ((int)(((double)easy_ok / easy_total) * 1000 + 0.5) / 10.0) : 0.0);
+    cJSON_AddNumberToObject(diff_acc, "medium", med_total > 0 ? ((int)(((double)med_ok / med_total) * 1000 + 0.5) / 10.0) : 0.0);
+    cJSON_AddNumberToObject(diff_acc, "hard", hard_total > 0 ? ((int)(((double)hard_ok / hard_total) * 1000 + 0.5) / 10.0) : 0.0);
+    cJSON_AddItemToObject(res, "difficulty_accuracy", diff_acc);
     cJSON_AddItemToObject(res, "score_trend", trend_arr);
-    cJSON_AddItemToObject(res, "difficulty_stats", diff_stats);
-    cJSON_AddItemToObject(res, "results_distribution", dist);
 
     char *out = cJSON_PrintUnformatted(res);
     send_line(client->sock_fd, "ANALYTICS_DATA", out);

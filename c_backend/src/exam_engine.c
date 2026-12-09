@@ -273,7 +273,7 @@ void handle_submit_exam(sqlite3 *db, ClientSession *client, const char *payload)
 
     cJSON *res = cJSON_CreateObject();
     cJSON_AddNumberToObject(res, "room_id", room->room_id);
-    cJSON_AddDoubleToObject(res, "score", p->score);
+    cJSON_AddNumberToObject(res, "score", p->score);
     cJSON_AddNumberToObject(res, "correct_count", p->correct_count);
     cJSON_AddNumberToObject(res, "wrong_count", p->wrong_count);
     cJSON_AddNumberToObject(res, "unanswered_count", p->unanswered_count);

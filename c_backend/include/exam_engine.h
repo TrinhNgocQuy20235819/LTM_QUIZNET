@@ -3,7 +3,7 @@
 
 #include <sqlite3.h>
 #include "stream_io.h"
-#include "room_types.h"
+#include "room.h"
 
 // Cập nhật đáp án thời gian thực: UPDATE_ANSWER|{"room_id":1,"question_id":5,"answer":"B"}
 void handle_update_answer(sqlite3 *db, ClientSession *client, const char *payload);

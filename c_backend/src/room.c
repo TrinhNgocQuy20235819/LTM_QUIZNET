@@ -1,5 +1,6 @@
 #include "room.h"
 #include "logger.h"
+#include "exam_engine.h"
 #include "cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -838,34 +839,12 @@ void check_room_timers(sqlite3 *db, ClientSession all_clients[], int max_clients
             log_network_event(db, NULL, "AUTO_START_EXAM", "OK", log_det);
         }
 
-        // 2. Tự động đóng phòng khi đến giờ ended_at
+        // 2. Tự động đóng phòng & chấm điểm toàn bộ thí sinh chưa nộp khi đến giờ ended_at
         if (r->status == ROOM_IN_PROGRESS && r->ended_at > 0 && now >= r->ended_at) {
-            pthread_mutex_lock(&r->room_lock);
-            r->status = ROOM_FINISHED;
-
-            const char *sql_fin = "UPDATE rooms SET status = 'finished' WHERE id = ?;";
-            sqlite3_stmt *stmt = NULL;
-            if (sqlite3_prepare_v2(db, sql_fin, -1, &stmt, NULL) == SQLITE_OK) {
-                sqlite3_bind_int(stmt, 1, r->room_id);
-                sqlite3_step(stmt);
-                sqlite3_finalize(stmt);
-            }
-
-            // (Thành viên 3 sẽ gắn thêm hàm tự động chấm điểm tất cả thí sinh chưa nộp tại đây!)
-            char msg[160];
-            snprintf(msg, sizeof(msg),
-                     "{\"room_id\":%d,\"message\":\"Phong thi da dong do het thoi gian!\"}",
-                     r->room_id);
-            for (int k = 0; k < r->participant_count; k++) {
-                if (r->participants[k].sock_fd > 0) {
-                    send_line(r->participants[k].sock_fd, "ROOM_CLOSED", msg);
-                }
-            }
-            pthread_mutex_unlock(&r->room_lock);
-
-            printf("[ROOM %d] Da tu dong dong phong do het gio (ended_at).\n", r->room_id);
+            finish_and_broadcast_room(db, r);
+            printf("[ROOM %d] Da tu dong dong phong & cham diem (ended_at).\n", r->room_id);
             broadcast_lobby_for_room(r, all_clients, max_clients);
-            log_network_event(db, NULL, "AUTO_CLOSE_ROOM", "OK", msg);
+            log_network_event(db, NULL, "AUTO_CLOSE_ROOM", "OK", "Room closed & graded");
         }
     }
 }

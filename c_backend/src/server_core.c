@@ -83,10 +83,15 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_begin_exam(g_db, client, payload);
     }
     
-    // ===== CHỪA SẴN HOOK CHO THÀNH VIÊN 3 (EXAM ENGINE & ANALYTICS) =====
-    // else if (strcmp(cmd, "UPDATE_ANSWER") == 0) { ... }
-    // else if (strcmp(cmd, "SUBMIT_EXAM") == 0) { ... }
-    // else if (strcmp(cmd, "GET_ANALYTICS") == 0) { ... }
+    // ===== NHÓM LỆNH THÀNH VIÊN 3: EXAM ENGINE =====
+    } else if (strcmp(cmd, "UPDATE_ANSWER") == 0) {
+        handle_update_answer(g_db, client, payload);
+    } else if (strcmp(cmd, "SUBMIT_EXAM") == 0) {
+        handle_submit_exam(g_db, client, payload);
+    } else if (strcmp(cmd, "GET_ROOM_RESULTS") == 0) {
+        handle_get_room_results(g_db, client, payload);
+    } else if (strcmp(cmd, "TAB_SWITCH") == 0) {
+        handle_tab_switch(g_db, client, payload);
     else {
         send_line(client->sock_fd, "UNKNOWN_CMD", "{\"message\":\"Lenh khong duoc ho tro\"}");
     }

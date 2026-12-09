@@ -17,6 +17,8 @@
 #include "room.h"
 #include "exam_engine.h"
 #include "analytics.h"
+#include "analytics.h"
+#include "admin.h"
 
 #define SERVER_PORT 9000
 #define MAX_CLIENTS 128
@@ -69,6 +71,14 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_get_categories(g_db, client);
     } else if (strcmp(cmd, "GET_STUDENTS_LIST") == 0) {
         handle_get_students_list(g_db, client, payload);
+    } else if (strcmp(cmd, "GET_ALL_USERS") == 0) {
+        handle_get_all_users(g_db, client);
+    } else if (strcmp(cmd, "SET_USER_ROLE") == 0) {
+        handle_set_user_role(g_db, client, payload);
+    } else if (strcmp(cmd, "DB_BACKUP") == 0) {
+        handle_db_backup(g_db, client);
+    } else if (strcmp(cmd, "DB_RESTORE") == 0) {
+        handle_db_restore(g_db, client, payload);
     
     // ===== NHÓM LỆNH THÀNH VIÊN 2: ROOM MANAGER =====
     } else if (strcmp(cmd, "CREATE_ROOM") == 0) {

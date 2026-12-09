@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>QuizNet Pro - Hệ Thống Thi Trắc Nghiệm Trực Tuyến</title>
-  <meta name="description" content="Website thi trắc nghiệm trực tuyến hỗ trợ phòng thi mạng theo thời gian thực (WebSockets), chế độ luyện tập, phân loại độ khó câu hỏi và thống kê biểu đồ.">
+  <title>QuizNet Pro (C Server) - Hệ Thống Thi Trắc Nghiệm Trực Tuyến</title>
+  <meta name="description" content="Hệ thống thi trắc nghiệm trực tuyến chạy trên Backend Ngôn ngữ C (HTTP + WebSocket + SQLite), phân quyền Sinh viên - Giảng viên - Admin.">
   
   <!-- CSS Stylesheet & Chart.js -->
   <link rel="stylesheet" href="/static/css/style.css">
@@ -14,33 +14,36 @@
 
   <!-- ==================== HEADER & THANH ĐIỀU HƯỚNG ==================== -->
   <header class="app-header">
-    <div class="brand-container" id="brand-logo" onclick="switchTab('rooms')">
+    <div class="brand-container" id="brand-logo" onclick="onBrandClick()">
       <div class="brand-icon-box">🌐</div>
       <div class="brand-text">
-        <h1>QuizNet Pro</h1>
+        <h1>QuizNet Pro <span style="font-size:0.7rem; background:rgba(99,102,241,0.25); color:#a5b4fc; padding:2px 7px; border-radius:6px; vertical-align:middle;">C Backend</span></h1>
         <span>Mạng Máy Tính &amp; Trắc Nghiệm</span>
       </div>
     </div>
 
-    <!-- Thanh Menu Tabs -->
-    <nav class="nav-tabs" aria-label="Điều hướng chính">
+    <!-- Thanh Menu Tabs (Hiển thị động theo Role: Student / Teacher / Admin) -->
+    <nav class="nav-tabs" aria-label="Điều hướng chính" id="main-nav-tabs">
       <button class="nav-tab-btn active" data-tab="rooms" id="nav-btn-rooms">
-        <span>🏢</span> Phòng Thi
+        <span>🏢</span> <span id="nav-rooms-label">Phòng Thi</span>
       </button>
       <button class="nav-tab-btn" data-tab="practice" id="nav-btn-practice">
         <span>⚡</span> Luyện Tập
       </button>
-      <button class="nav-tab-btn" data-tab="bank" id="nav-btn-bank">
+      <button class="nav-tab-btn" data-tab="bank" id="nav-btn-bank" style="display: none;">
         <span>📚</span> Ngân Hàng Câu Hỏi
       </button>
       <button class="nav-tab-btn" data-tab="history" id="nav-btn-history">
-        <span>📊</span> Lịch Sử &amp; Thống Kê
+        <span>📊</span> <span id="nav-history-label">Lịch Sử &amp; Thống Kê</span>
+      </button>
+      <button class="nav-tab-btn" data-tab="admin" id="nav-btn-admin" style="display: none;">
+        <span>🛡️</span> Quản Trị &amp; CSDL
       </button>
     </nav>
 
     <!-- Thông tin người dùng & Trạng thái mạng -->
     <div class="header-actions">
-      <div class="network-badge" id="network-status-badge" title="Trạng thái kết nối WebSocket">
+      <div class="network-badge" id="network-status-badge" title="Trạng thái kết nối C Server WebSocket">
         <span class="pulse-dot"></span>
         <span>Trực tuyến</span>
       </div>
@@ -51,29 +54,36 @@
         <span id="theme-toggle-text" style="font-size:0.8rem;">Tối</span>
       </button>
 
-      <div class="user-profile-badge" id="btn-change-user-name" title="Bấm để đổi tên">
-        <div class="user-avatar-circle" id="header-user-avatar">T</div>
-        <span class="user-name-text" id="header-user-name">Thí sinh</span>
-        <span style="font-size: 0.75rem; color: var(--text-dim);">✏️</span>
+      <div class="user-profile-badge" id="btn-user-profile" title="Thông tin tài khoản đang đăng nhập">
+        <div class="user-avatar-circle" id="header-user-avatar">S</div>
+        <div style="display:flex; flex-direction:column; line-height:1.15; text-align:left;">
+          <span class="user-name-text" id="header-user-name">Chưa đăng nhập</span>
+          <span id="header-user-role-badge" style="font-size:0.7rem; color:#34d399; font-weight:700;">Sinh viên</span>
+        </div>
       </div>
+
+      <button class="btn btn-sm btn-secondary" id="btn-logout" title="Đăng xuất hoặc đổi tài khoản">
+        <span>🚪</span> Đổi TK
+      </button>
     </div>
   </header>
 
   <!-- ==================== NỘI DUNG CHÍNH ==================== -->
   <main class="main-content-container">
 
-    <!-- TAB 1: PHÒNG THI TRỰC TUYẾN -->
+    <!-- TAB 1: PHÒNG THI TRỰC TUYẾN (SINH VIÊN & GIẢNG VIÊN) -->
     <section class="tab-pane active" id="tab-rooms">
       <div class="section-header">
         <div class="section-title-wrap">
-          <h2><span>🏢</span> Danh Sách Phòng Thi Mạng</h2>
-          <p>Tạo phòng thi đấu thời gian thực hoặc tham gia phòng thi với bạn bè qua mạng</p>
+          <h2 id="rooms-section-title"><span>🏢</span> Danh Sách Phòng Thi Mạng</h2>
+          <p id="rooms-section-desc">Tham gia phòng thi trực tuyến thời gian thực — Mỗi sinh viên nhận một bộ đề ngẫu nhiên độc lập</p>
         </div>
         <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
           <button class="btn btn-secondary" id="btn-open-join-code">
             <span>🔑</span> Nhập Mã Phòng
           </button>
-          <button class="btn btn-primary" id="btn-open-create-room">
+          <!-- Chỉ hiển thị cho Giảng viên (teacher) -->
+          <button class="btn btn-primary" id="btn-open-create-room" style="display: none;">
             <span>➕</span> Tạo Phòng Thi Mới
           </button>
         </div>
@@ -90,7 +100,7 @@
 
         <div class="room-search-box">
           <span class="search-icon">🔍</span>
-          <input type="text" id="input-search-room" placeholder="Tìm theo tên phòng, chủ phòng...">
+          <input type="text" id="input-search-room" placeholder="Tìm theo tên phòng, mã phòng, giảng viên...">
         </div>
       </div>
 
@@ -105,30 +115,31 @@
       <div class="room-lobby-wrapper">
         <div class="lobby-hero-banner">
           <h2 id="lobby-room-name" style="font-size: 1.8rem; font-weight: 800; color: #fff; margin-bottom: 0.5rem;">Phòng Thi Mạng</h2>
-          <p style="color: var(--text-muted);">Chia sẻ mã phòng này để bạn bè cùng tham gia:</p>
+          <p style="color: var(--text-muted);">Mã phòng thi (Chia sẻ cho sinh viên tham gia):</p>
 
           <div class="lobby-code-display" onclick="copyRoomCode(document.getElementById('lobby-room-code').textContent)" title="Bấm để sao chép">
             <span id="lobby-room-code">------</span>
             <span style="font-size: 1.1rem; cursor: pointer;">📋</span>
           </div>
 
-          <div style="display: flex; justify-content: center; gap: 1.5rem; color: var(--text-muted); font-size: 0.9rem;">
-            <span>👥 Số thí sinh: <strong id="lobby-participant-count" style="color: #fff;">1 người</strong></span>
-            <span>📶 Trạng thái: <strong style="color: #fbbf24;">Đang chờ bắt đầu</strong></span>
+          <div style="display: flex; justify-content: center; gap: 1.5rem; color: var(--text-muted); font-size: 0.9rem; flex-wrap: wrap;">
+            <span>👥 Người tham gia: <strong id="lobby-participant-count" style="color: #fff;">1 người</strong></span>
+            <span>🎲 Chế độ đề: <strong style="color: #34d399;">Random đề riêng cho từng Sinh viên</strong></span>
+            <span>📶 Trạng thái: <strong style="color: #fbbf24;">Đang chờ Giảng viên phát đề</strong></span>
           </div>
         </div>
 
         <!-- Danh sách thí sinh trong phòng -->
         <div class="participants-list-wrap">
           <h3 style="font-size: 1.1rem; font-weight: 700; color: #fff; margin-bottom: 0.75rem;">
-            Thí sinh trong phòng (<span id="lobby-count-sub">Trực tuyến</span>)
+            Danh sách trong phòng (<span id="lobby-count-sub">Trực tuyến</span>)
           </h3>
           <div class="participants-grid" id="lobby-participants-grid">
             <!-- Danh sách render từ WebSocket -->
           </div>
         </div>
 
-        <!-- Điều khiển của Host / Member -->
+        <!-- Điều khiển của Giảng viên (Host) / Sinh viên -->
         <div class="lobby-control-bar">
           <button class="btn btn-secondary" id="btn-leave-lobby">
             <span>🚪</span> Rời Phòng
@@ -136,12 +147,12 @@
 
           <div id="lobby-host-actions" style="display: none;">
             <button class="btn btn-success btn-lg" id="btn-host-start-exam">
-              <span>🚀</span> Bắt Đầu Thi Ngay (Host)
+              <span>🚀</span> Phát Đề Random &amp; Bắt Đầu Thi (Giảng Viên)
             </button>
           </div>
 
           <div id="lobby-member-waiting" style="display: none; color: #fbbf24; font-weight: 600;">
-            ⏳ Đang chờ chủ phòng bấm bắt đầu thi...
+            ⏳ Đang chờ Giảng viên bấm bắt đầu thi (hệ thống sẽ phát bộ câu hỏi ngẫu nhiên riêng cho bạn)...
           </div>
         </div>
       </div>
@@ -154,7 +165,7 @@
         <div class="exam-sticky-topbar">
           <div>
             <h3 id="exam-title-display" style="font-size: 1.25rem; font-weight: 700; color: #fff;">Bài Thi Trực Tuyến</h3>
-            <span style="font-size: 0.8rem; color: var(--text-dim);">Hệ thống lưu câu trả lời tự động</span>
+            <span style="font-size: 0.8rem; color: var(--text-dim);">Đề thi được sinh ngẫu nhiên riêng cho bạn • Tự động lưu đáp án</span>
           </div>
 
           <!-- Đồng hồ đếm ngược -->
@@ -171,10 +182,10 @@
             </div>
           </div>
 
-          <!-- Nút nộp bài sớm & Nút kết thúc của Host -->
+          <!-- Nút nộp bài sớm & Nút kết thúc của Giảng viên -->
           <div style="display: flex; gap: 0.5rem;">
-            <button class="btn btn-danger btn-sm" id="btn-host-end-exam" style="display: none;" title="Chủ phòng có thể kết thúc phòng thi ngay">
-              ⏹️ Kết Thúc Phòng
+            <button class="btn btn-danger btn-sm" id="btn-host-end-exam" style="display: none;" title="Giảng viên kết thúc phòng thi và thu bài ngay">
+              ⏹️ Kết Thúc Phòng Thi
             </button>
             <button class="btn btn-primary" id="btn-submit-exam">
               <span>🚩</span> Nộp Bài Sớm
@@ -184,7 +195,6 @@
 
         <!-- Khung 2 cột: Thẻ câu hỏi & Bảng câu hỏi -->
         <div class="exam-layout-grid">
-          <!-- Cột chính: Câu hỏi -->
           <div class="question-card-main">
             <div class="question-card-header">
               <div style="display: flex; align-items: center; gap: 0.65rem;">
@@ -197,17 +207,14 @@
               </button>
             </div>
 
-            <!-- Nội dung câu hỏi -->
             <div class="question-content-text" id="exam-q-content">
               Đang tải nội dung câu hỏi...
             </div>
 
-            <!-- 4 Lựa chọn -->
             <div class="options-list" id="exam-options-container">
               <!-- Render động A, B, C, D -->
             </div>
 
-            <!-- Nút câu trước / câu sau -->
             <div class="question-nav-controls">
               <button class="btn btn-secondary" id="btn-prev-question">
                 <span>⬅️</span> Câu Trước
@@ -221,16 +228,13 @@
             </div>
           </div>
 
-          <!-- Cột phải: Bảng điều hướng câu hỏi (Palette Grid) -->
           <aside class="question-palette-card">
             <div class="palette-title">
               <span>Bảng Câu Hỏi</span>
               <span style="font-size: 0.75rem; color: var(--text-dim);">Bấm số để chuyển câu</span>
             </div>
 
-            <div class="palette-grid" id="exam-palette-grid">
-              <!-- Render các nút 1, 2, 3... -->
-            </div>
+            <div class="palette-grid" id="exam-palette-grid"></div>
 
             <div class="palette-legend">
               <div class="legend-item">
@@ -263,47 +267,34 @@
           <p style="color: var(--text-muted);">Mã phòng: <strong id="res-room-code" style="color: #a5b4fc;">------</strong></p>
         </div>
 
-        <!-- Podium Top 3 -->
         <div class="podium-container">
-          <!-- Top 2 -->
           <div class="podium-step podium-step-2">
             <div class="podium-avatar">🥈</div>
-            <div class="podium-bar">
-              <div id="podium-top2">---</div>
-            </div>
+            <div class="podium-bar"><div id="podium-top2">---</div></div>
           </div>
-          <!-- Top 1 -->
           <div class="podium-step podium-step-1">
             <div class="podium-avatar">👑</div>
-            <div class="podium-bar">
-              <div id="podium-top1">---</div>
-            </div>
+            <div class="podium-bar"><div id="podium-top1">---</div></div>
           </div>
-          <!-- Top 3 -->
           <div class="podium-step podium-step-3">
             <div class="podium-avatar">🥉</div>
-            <div class="podium-bar">
-              <div id="podium-top3">---</div>
-            </div>
+            <div class="podium-bar"><div id="podium-top3">---</div></div>
           </div>
         </div>
 
-        <!-- Bảng xếp hạng chi tiết -->
         <div class="table-responsive">
           <table class="custom-table">
             <thead>
               <tr>
                 <th>Hạng</th>
-                <th>Thí Sinh</th>
+                <th>Sinh Viên</th>
                 <th>Điểm Số (Thang 10)</th>
                 <th>Số Câu Đúng</th>
                 <th>Thời Gian</th>
                 <th>Trạng Thái</th>
               </tr>
             </thead>
-            <tbody id="leaderboard-table-body">
-              <!-- Render động -->
-            </tbody>
+            <tbody id="leaderboard-table-body"></tbody>
           </table>
         </div>
 
@@ -312,7 +303,7 @@
             <span>⬅️</span> Về Danh Sách Phòng
           </button>
           <button class="btn btn-primary" id="btn-view-personal-details" style="display: none;">
-            <span>📝</span> Xem Chi Tiết Đáp Án Của Bạn
+            <span>📝</span> Xem Chi Tiết Đề &amp; Đáp Án Của Bạn
           </button>
         </div>
       </div>
@@ -322,8 +313,8 @@
     <section class="tab-pane" id="tab-practice">
       <div class="section-header">
         <div class="section-title-wrap">
-          <h2><span>⚡</span> Chế Độ Thi Luyện Tập</h2>
-          <p>Tự rèn luyện kỹ năng với các đề thi tùy biến số lượng và độ khó theo ý muốn</p>
+          <h2><span>⚡</span> Chế Độ Thi Luyện Tập Cá Nhân</h2>
+          <p>Tự rèn luyện kỹ năng với các đề thi ngẫu nhiên tùy biến số lượng và độ khó</p>
         </div>
       </div>
 
@@ -361,9 +352,6 @@
                 <input type="number" class="form-control" id="practice-hard" value="2" min="0" max="50">
               </div>
             </div>
-            <div style="font-size: 0.82rem; color: var(--text-dim); margin-top: 0.5rem;">
-              Tổng cộng đề thi sẽ có 10 câu hỏi ngẫu nhiên được trích xuất từ ngân hàng đề.
-            </div>
           </div>
 
           <div style="margin-top: 2rem;">
@@ -375,12 +363,12 @@
       </div>
     </section>
 
-    <!-- TAB 3: NGÂN HÀNG CÂU HỎI -->
+    <!-- TAB 3: NGÂN HÀNG CÂU HỎI (CHỈ DÀNH CHO GIẢNG VIÊN - SINH VIÊN BỊ CHẶN) -->
     <section class="tab-pane" id="tab-bank">
       <div class="section-header">
         <div class="section-title-wrap">
-          <h2><span>📚</span> Ngân Hàng Câu Hỏi Mạng Máy Tính</h2>
-          <p>Xem toàn bộ kho câu hỏi, phân loại theo độ khó và thêm câu hỏi mới</p>
+          <h2><span>📚</span> Quản Lý Ngân Hàng Câu Hỏi (Dành Cho Giảng Viên)</h2>
+          <p>Quản lý kho câu hỏi trắc nghiệm, phân loại độ khó và biên soạn câu hỏi mới cho các phòng thi</p>
         </div>
         <div>
           <button class="btn btn-primary" id="btn-open-add-question">
@@ -419,17 +407,23 @@
       </div>
 
       <!-- Danh sách câu hỏi -->
-      <div id="question-bank-list">
-        <!-- Render động -->
-      </div>
+      <div id="question-bank-list"></div>
     </section>
 
-    <!-- TAB 4: LỊCH SỬ & THỐNG KÊ ĐỒ THỊ -->
+    <!-- TAB 4: LỊCH SỬ & THỐNG KÊ (CÁ NHÂN SINH VIÊN HOẶC THỐNG KÊ TOÀN BỘ SINH VIÊN CHO GIẢNG VIÊN) -->
     <section class="tab-pane" id="tab-history">
       <div class="section-header">
         <div class="section-title-wrap">
-          <h2><span>📊</span> Thống Kê &amp; Lịch Sử Làm Bài</h2>
-          <p>Báo cáo trực quan bằng đồ thị về kết quả học tập và các bài thi đã làm của bạn</p>
+          <h2 id="history-section-title"><span>📊</span> Thống Kê &amp; Lịch Sử Làm Bài</h2>
+          <p id="history-section-desc">Báo cáo trực quan bằng đồ thị về kết quả học tập và các bài thi đã thực hiện</p>
+        </div>
+
+        <!-- Bộ lọc chọn sinh viên dành riêng cho Giảng viên -->
+        <div id="teacher-student-filter-wrap" style="display: none; align-items: center; gap: 0.75rem;">
+          <label for="teacher-student-select" style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">Xem thống kê của:</label>
+          <select class="form-control" id="teacher-student-select" style="min-width: 240px; padding: 0.5rem 1rem;">
+            <option value="all">👥 Tất cả sinh viên đã tham gia thi</option>
+          </select>
         </div>
       </div>
 
@@ -439,7 +433,7 @@
           <div class="kpi-icon-box" style="background: rgba(99, 102, 241, 0.15); color: #818cf8;">📈</div>
           <div>
             <div class="kpi-val" id="kpi-total-exams">0</div>
-            <div class="kpi-label">Tổng bài thi đã làm</div>
+            <div class="kpi-label" id="kpi-label-1">Tổng bài thi đã làm</div>
           </div>
         </div>
         <div class="kpi-card">
@@ -465,9 +459,37 @@
         </div>
       </div>
 
-      <!-- Khu vực Đồ thị Trực Quan -->
+      <!-- BẢNG TỔNG HỢP CÁC SINH VIÊN ĐÃ THAM GIA THI (CHỈ HIỂN THỊ CHO GIẢNG VIÊN) -->
+      <div class="question-card-main" id="teacher-students-summary-card" style="display: none; margin-bottom: 2rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 1rem; flex-wrap:wrap; gap:0.5rem;">
+          <h3 style="font-size: 1.2rem; font-weight: 700; color: #fff;">
+            👨‍🎓 Bảng Thống Kê Năng Lực Các Sinh Viên Đã Tham Gia Thi (<span id="teacher-total-students-count" style="color:#34d399;">0</span> sinh viên)
+          </h3>
+          <span style="font-size:0.82rem; color:var(--text-dim);">Bấm vào từng sinh viên để lọc biểu đồ chi tiết của sinh viên đó</span>
+        </div>
+        <div class="table-responsive">
+          <table class="custom-table">
+            <thead>
+              <tr>
+                <th>Hạng</th>
+                <th>Tài Khoản SV</th>
+                <th>Họ Tên Sinh Viên</th>
+                <th>Tổng Bài Thi</th>
+                <th>Thi Phòng / Luyện Tập</th>
+                <th>Điểm Trung Bình</th>
+                <th>Điểm Cao Nhất</th>
+                <th>Tỷ Lệ Đúng</th>
+                <th>Lần Thi Cuối</th>
+                <th>Thao Tác</th>
+              </tr>
+            </thead>
+            <tbody id="teacher-students-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Khu vực 3 Đồ thị Trực Quan -->
       <div class="charts-grid">
-        <!-- Đồ thị 1: Biến động điểm số -->
         <div class="chart-card">
           <h3><span>📈</span> Biến Động Điểm Số Qua Các Bài Thi</h3>
           <div class="chart-canvas-wrap">
@@ -475,7 +497,6 @@
           </div>
         </div>
 
-        <!-- Đồ thị 3: Tỷ lệ Đúng / Sai -->
         <div class="chart-card">
           <h3><span>🍩</span> Phân Bố Kết Quả Trả Lời</h3>
           <div class="chart-canvas-wrap">
@@ -484,7 +505,6 @@
         </div>
       </div>
 
-      <!-- Đồ thị 2: Độ chính xác theo độ khó -->
       <div class="chart-card" style="margin-bottom: 2rem;">
         <h3><span>📊</span> Tỷ Lệ Trả Lời Đúng Theo Độ Khó (Dễ - Trung Bình - Khó)</h3>
         <div class="chart-canvas-wrap" style="height: 220px;">
@@ -494,13 +514,14 @@
 
       <!-- Bảng lịch sử các bài thi -->
       <div class="question-card-main">
-        <h3 style="font-size: 1.2rem; font-weight: 700; color: #fff; margin-bottom: 1.25rem;">
+        <h3 style="font-size: 1.2rem; font-weight: 700; color: #fff; margin-bottom: 1.25rem;" id="history-table-title">
           📑 Lịch Sử Các Bài Thi Đã Thực Hiện
         </h3>
         <div class="table-responsive">
           <table class="custom-table">
             <thead>
               <tr>
+                <th>Sinh Viên</th>
                 <th>Loại Hình</th>
                 <th>Tên Bài Thi / Phòng</th>
                 <th>Điểm Số</th>
@@ -510,9 +531,125 @@
                 <th>Thao Tác</th>
               </tr>
             </thead>
-            <tbody id="history-table-body">
-              <!-- Render động từ API -->
-            </tbody>
+            <tbody id="history-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: BẢNG ĐIỀU KHIỂN QUẢN TRỊ VIÊN (ADMIN PANEL: PHÂN QUYỀN & KHÔI PHỤC CSDL) -->
+    <section class="tab-pane" id="tab-admin">
+      <div class="section-header">
+        <div class="section-title-wrap">
+          <h2><span>🛡️</span> Quản Trị Hệ Thống — Phân Quyền &amp; Khôi Phục CSDL</h2>
+          <p>Quản lý phân quyền giữa Giảng viên và Sinh viên, sao lưu và khôi phục cơ sở dữ liệu SQLite trên C Server</p>
+        </div>
+        <div style="display:flex; gap:0.75rem;">
+          <button class="btn btn-primary" id="btn-admin-open-create-user">
+            <span>➕</span> Tạo Tài Khoản Mới
+          </button>
+        </div>
+      </div>
+
+      <!-- KHU VỰC 1: TRẠNG THÁI & KHÔI PHỤC CƠ SỞ DỮ LIỆU (CSDL) -->
+      <div class="question-card-main" style="margin-bottom: 2rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1.25rem;">
+          <div>
+            <h3 style="font-size: 1.25rem; font-weight: 700; color: #fff;">
+              💾 Quản Lý &amp; Khôi Phục Cơ Sở Dữ Liệu (SQLite C Engine)
+            </h3>
+            <p style="font-size:0.85rem; color:var(--text-muted); margin-top:0.2rem;">
+              Tệp CSDL: <code id="admin-db-path" style="color:#a5b4fc;">quiz_system.db</code> • Dung lượng: <strong id="admin-db-size" style="color:#34d399;">0 KB</strong>
+            </p>
+          </div>
+          <div style="display:flex; gap:0.75rem; flex-wrap:wrap;">
+            <button class="btn btn-primary" id="btn-admin-backup-db">
+              <span>📥</span> Tạo Bản Sao Lưu CSDL (Backup)
+            </button>
+            <button class="btn btn-danger" id="btn-admin-reset-db">
+              <span>♻️</span> Khôi Phục CSDL Mặc Định Ban Đầu
+            </button>
+          </div>
+        </div>
+
+        <!-- 4 Thẻ chỉ số bản ghi CSDL -->
+        <div class="stats-kpi-grid" style="margin-bottom: 1.5rem;">
+          <div class="kpi-card">
+            <div class="kpi-icon-box" style="background: rgba(99, 102, 241, 0.15); color: #818cf8;">👥</div>
+            <div>
+              <div class="kpi-val" id="admin-kpi-users">0</div>
+              <div class="kpi-label">Tài khoản (Users)</div>
+            </div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon-box" style="background: rgba(16, 185, 129, 0.15); color: #34d399;">📚</div>
+            <div>
+              <div class="kpi-val" id="admin-kpi-questions">0</div>
+              <div class="kpi-label">Câu hỏi trong kho</div>
+            </div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon-box" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24;">🏢</div>
+            <div>
+              <div class="kpi-val" id="admin-kpi-rooms">0</div>
+              <div class="kpi-label">Phòng thi</div>
+            </div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon-box" style="background: rgba(6, 182, 212, 0.15); color: #22d3ee;">📑</div>
+            <div>
+              <div class="kpi-val" id="admin-kpi-history">0</div>
+              <div class="kpi-label">Bản ghi lịch sử thi</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Danh sách các bản sao lưu CSDL để khôi phục -->
+        <h4 style="font-size: 1rem; font-weight: 700; color: #fff; margin-bottom: 0.75rem;">
+          📂 Danh Sách Các Bản Sao Lưu CSDL Có Sẵn (Bấm Khôi phục để nạp lại CSDL)
+        </h4>
+        <div class="table-responsive">
+          <table class="custom-table">
+            <thead>
+              <tr>
+                <th>Tên Tệp Sao Lưu (.db)</th>
+                <th>Thời Điểm Sao Lưu</th>
+                <th>Dung Lượng</th>
+                <th>Thao Tác Khôi Phục</th>
+              </tr>
+            </thead>
+            <tbody id="admin-backups-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- KHU VỰC 2: PHÂN QUYỀN GIẢNG VIÊN & SINH VIÊN -->
+      <div class="question-card-main">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; flex-wrap:wrap; gap:0.5rem;">
+          <div>
+            <h3 style="font-size: 1.25rem; font-weight: 700; color: #fff;">
+              👥 Phân Quyền Tài Khoản: Giảng Viên &amp; Sinh Viên
+            </h3>
+            <p style="font-size:0.85rem; color:var(--text-muted); margin-top:0.2rem;">
+              Chuyển đổi vai trò trực tiếp giữa Sinh viên (<code>student</code>) và Giảng viên (<code>teacher</code>)
+            </p>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="custom-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Tên Đăng Nhập</th>
+                <th>Họ Và Tên</th>
+                <th>Vai Trò Hiện Tại</th>
+                <th>Số Bài Thi Đã Làm</th>
+                <th>Ngày Tạo</th>
+                <th>Phân Quyền Nhanh / Thao Tác</th>
+              </tr>
+            </thead>
+            <tbody id="admin-users-table-body"></tbody>
           </table>
         </div>
       </div>
@@ -522,18 +659,124 @@
 
   <!-- ==================== CÁC MODAL HỘP THOẠI ==================== -->
 
-  <!-- Modal Tạo Phòng Thi Mới -->
+  <!-- Modal Đăng Nhập / Đăng Ký Tài Khoản -->
+  <div class="modal-backdrop" id="modal-auth">
+    <div class="modal-dialog" style="max-width: 480px;">
+      <div class="modal-header">
+        <h3 id="auth-modal-title">🔐 Đăng Nhập Hệ Thống QuizNet Pro</h3>
+      </div>
+      <div class="modal-body">
+        <!-- Chuyển đổi tab Đăng nhập / Đăng ký -->
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem; margin-bottom:1.25rem; background:rgba(0,0,0,0.25); padding:0.35rem; border-radius:var(--radius-sm);">
+          <button type="button" class="btn btn-primary btn-sm" id="tab-btn-login" onclick="switchAuthMode('login')">Đăng Nhập</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="tab-btn-register" onclick="switchAuthMode('register')">Đăng Ký Sinh Viên</button>
+        </div>
+
+        <!-- Form Đăng Nhập -->
+        <form id="form-login">
+          <div class="form-group">
+            <label class="form-label" for="login-username">Tên đăng nhập *</label>
+            <input type="text" class="form-control" id="login-username" required placeholder="Nhập username (vd: sinhvien1, giangvien, admin)">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="login-password">Mật khẩu *</label>
+            <input type="password" class="form-control" id="login-password" required placeholder="Nhập mật khẩu">
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%; margin-top:0.5rem;">
+            🚀 Đăng Nhập Vào Hệ Thống
+          </button>
+        </form>
+
+        <!-- Form Đăng Ký (Mặc định role = student) -->
+        <form id="form-register" style="display:none;">
+          <div class="form-group">
+            <label class="form-label" for="reg-fullname">Họ và tên Sinh viên *</label>
+            <input type="text" class="form-control" id="reg-fullname" required placeholder="Ví dụ: Nguyễn Văn B">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reg-username">Tên đăng nhập *</label>
+            <input type="text" class="form-control" id="reg-username" required placeholder="Từ 2 ký tự trở lên">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reg-password">Mật khẩu *</label>
+            <input type="password" class="form-control" id="reg-password" required placeholder="Từ 3 ký tự trở lên">
+          </div>
+          <button type="submit" class="btn btn-success" style="width:100%; margin-top:0.5rem;">
+            ✨ Đăng Ký Tài Khoản Sinh Viên
+          </button>
+        </form>
+
+        <!-- Hộp chọn nhanh tài khoản mẫu để Demo / Test phân quyền -->
+        <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.1);">
+          <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.6rem; text-align: center;">
+            ⚡ <strong>Đăng nhập nhanh (Demo 3 vai trò phân quyền):</strong>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem;">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="quickLogin('sinhvien1', 'sv123')" style="font-size:0.75rem;">
+              🎓 Sinh viên 1<br><small style="color:var(--text-dim);">sinhvien1</small>
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="quickLogin('giangvien', 'gv123')" style="font-size:0.75rem;">
+              👨‍🏫 Giảng viên<br><small style="color:var(--text-dim);">giangvien</small>
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="quickLogin('admin', 'admin123')" style="font-size:0.75rem;">
+              🛡️ Admin<br><small style="color:var(--text-dim);">admin</small>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Admin Tạo Tài Khoản Mới -->
+  <div class="modal-backdrop" id="modal-admin-create-user">
+    <div class="modal-dialog" style="max-width: 460px;">
+      <div class="modal-header">
+        <h3>➕ Tạo Tài Khoản &amp; Phân Quyền</h3>
+        <button class="modal-close-btn">&times;</button>
+      </div>
+      <form id="form-admin-create-user">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="adm-new-fullname">Họ và tên *</label>
+            <input type="text" class="form-control" id="adm-new-fullname" required placeholder="Ví dụ: GV. Hoàng Văn C">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="adm-new-username">Tên đăng nhập *</label>
+            <input type="text" class="form-control" id="adm-new-username" required placeholder="Ví dụ: giangvien3">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="adm-new-password">Mật khẩu *</label>
+            <input type="text" class="form-control" id="adm-new-password" required value="123456">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="adm-new-role">Vai trò phân quyền *</label>
+            <select class="form-control" id="adm-new-role">
+              <option value="student">🎓 Sinh viên (student)</option>
+              <option value="teacher" selected>👨‍🏫 Giảng viên (teacher)</option>
+              <option value="admin">🛡️ Quản trị viên (admin)</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-close-modal">Huỷ</button>
+          <button type="submit" class="btn btn-primary">Lưu Tài Khoản</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Tạo Phòng Thi Mới (Chỉ dành cho Giảng viên) -->
   <div class="modal-backdrop" id="modal-create-room">
     <div class="modal-dialog">
       <div class="modal-header">
-        <h3>➕ Tạo Phòng Thi Mới</h3>
+        <h3>➕ Tạo Phòng Thi Mới (Giảng Viên)</h3>
         <button class="modal-close-btn">&times;</button>
       </div>
       <form id="form-create-room">
         <div class="modal-body">
           <div class="form-group">
             <label class="form-label" for="cr-room-name">Tên phòng thi *</label>
-            <input type="text" class="form-control" id="cr-room-name" required placeholder="Ví dụ: Thi Giữa Kỳ Mạng Máy Tính - Ca 1">
+            <input type="text" class="form-control" id="cr-room-name" required placeholder="Ví dụ: Thi Giữa Kỳ Lập Trình Mạng - Ca 1">
           </div>
 
           <div class="form-group">
@@ -542,7 +785,7 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label">Thiết lập số lượng câu hỏi theo độ khó</label>
+            <label class="form-label">Cấu hình số lượng câu hỏi theo độ khó</label>
             <div class="form-row-3">
               <div>
                 <label style="font-size: 0.8rem; color: #34d399; font-weight: 600;">Dễ (Easy)</label>
@@ -557,8 +800,8 @@
                 <input type="number" class="form-control" id="cr-hard" value="2" min="0" max="50">
               </div>
             </div>
-            <div style="font-size: 0.82rem; color: var(--text-dim); margin-top: 0.5rem;">
-              Chủ phòng quyết định thời điểm bắt đầu thi và kết thúc phòng thi.
+            <div style="font-size: 0.82rem; color: #34d399; margin-top: 0.65rem; background: rgba(16,185,129,0.1); padding: 0.6rem 0.8rem; border-radius: var(--radius-sm);">
+              🎲 <strong>Cơ chế chống quay cóp:</strong> Khi bắt đầu thi, C Server sẽ tự động random một bộ đề riêng biệt từ ngân hàng câu hỏi cho <strong>từng sinh viên</strong> tham gia theo đúng tỷ lệ độ khó trên.
             </div>
           </div>
         </div>
@@ -570,11 +813,11 @@
     </div>
   </div>
 
-  <!-- Modal Thêm Câu Hỏi Mới -->
+  <!-- Modal Thêm Câu Hỏi Mới (Chỉ Giảng viên) -->
   <div class="modal-backdrop" id="modal-add-question">
     <div class="modal-dialog">
       <div class="modal-header">
-        <h3>➕ Thêm Câu Hỏi Mới Vào Ngân Hàng</h3>
+        <h3>➕ Thêm Câu Hỏi Mới Vào Ngân Hàng Đề</h3>
         <button class="modal-close-btn">&times;</button>
       </div>
       <form id="form-add-question">
@@ -615,7 +858,7 @@
             <div class="form-group">
               <label class="form-label" for="new-q-category">Chủ đề</label>
               <select class="form-control" id="new-q-category">
-                <option value="Mạng máy tính">Mạng máy tính</option>
+                <option value="Mô hình OSI & TCP/IP">Mô hình OSI &amp; TCP/IP</option>
                 <option value="Giao thức Mạng">Giao thức Mạng</option>
                 <option value="Lập trình Socket">Lập trình Socket</option>
                 <option value="Địa chỉ IP & Subnetting">Địa chỉ IP &amp; Subnetting</option>
@@ -645,12 +888,8 @@
         <button class="modal-close-btn" style="position: absolute; right: 1.5rem;">&times;</button>
       </div>
       <div class="modal-body">
-        <div style="font-size: 3.5rem; font-weight: 800; color: #34d399; margin: 0.5rem 0;" id="pr-score-display">
-          10.0
-        </div>
-        <div style="font-size: 1.1rem; color: #fff; font-weight: 700; margin-bottom: 0.5rem;" id="pr-evaluation-text">
-          🌟 Xuất sắc!
-        </div>
+        <div style="font-size: 3.5rem; font-weight: 800; color: #34d399; margin: 0.5rem 0;" id="pr-score-display">10.0</div>
+        <div style="font-size: 1.1rem; color: #fff; font-weight: 700; margin-bottom: 0.5rem;" id="pr-evaluation-text">🌟 Xuất sắc!</div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1.5rem 0; background: rgba(0,0,0,0.25); padding: 1rem; border-radius: var(--radius-md);">
           <div>
@@ -679,9 +918,7 @@
         <h3 id="review-exam-title">Chi Tiết Bài Làm &amp; Đáp Án</h3>
         <button class="modal-close-btn">&times;</button>
       </div>
-      <div class="modal-body" id="review-questions-container" style="max-height: 70vh; overflow-y: auto;">
-        <!-- Render động các câu hỏi và đáp án -->
-      </div>
+      <div class="modal-body" id="review-questions-container" style="max-height: 70vh; overflow-y: auto;"></div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary btn-close-modal">Đóng</button>
       </div>

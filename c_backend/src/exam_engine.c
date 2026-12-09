@@ -132,6 +132,10 @@ static cJSON *grade_single_participant(sqlite3 *db, ExamRoom *room, Participant 
     return details_arr;
 }
 
+/**
+ * Cập nhật đáp án tạm thời của thí sinh trên RAM trong lúc làm bài (CMD: UPDATE_ANSWER).
+ * Sử dụng pthread_mutex_lock bảo vệ dữ liệu phòng và gửi gói xác nhận `ANSWER_ACK`.
+ */
 void handle_update_answer(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -208,6 +212,10 @@ void handle_update_answer(sqlite3 *db, ClientSession *client, const char *payloa
     (void)db;
 }
 
+/**
+ * Xử lý thí sinh nộp bài sớm hoặc nộp bài luyện tập (CMD: SUBMIT_EXAM).
+ * Chấm điểm ngay, lưu kết quả vào bảng `participants` và trả chi tiết đáp án + giải thích.
+ */
 void handle_submit_exam(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -306,6 +314,10 @@ void handle_submit_exam(sqlite3 *db, ClientSession *client, const char *payload)
     log_network_event(db, client, "SUBMIT_EXAM", "OK", log_det);
 }
 
+/**
+ * Kết thúc phòng thi (khi tới giờ ended_at), tự động chấm điểm cho các thí sinh chưa nộp,
+ * sắp xếp bảng xếp hạng Podium (Top 1-2-3) và broadcast gói tin `EXAM_FINISHED` cho cả phòng.
+ */
 void finish_and_broadcast_room(sqlite3 *db, ExamRoom *room) {
     pthread_mutex_lock(&room->room_lock);
     room->status = ROOM_FINISHED;
@@ -377,6 +389,9 @@ void finish_and_broadcast_room(sqlite3 *db, ExamRoom *room) {
     pthread_mutex_unlock(&room->room_lock);
 }
 
+/**
+ * Truy vấn bảng xếp hạng điểm số của một phòng thi từ SQLite (CMD: GET_ROOM_RESULTS).
+ */
 void handle_get_room_results(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -429,6 +444,10 @@ void handle_get_room_results(sqlite3 *db, ClientSession *client, const char *pay
     cJSON_Delete(res);
 }
 
+/**
+ * Ghi nhận hành vi thí sinh rời tab/cửa sổ trong lúc thi (CMD: TAB_SWITCH).
+ * Tăng bộ đếm vi phạm và đẩy cảnh báo `TAB_SWITCH_ALERT` ngay tới màn hình Giảng viên (Host).
+ */
 void handle_tab_switch(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) return;
     cJSON *root = cJSON_Parse(payload);

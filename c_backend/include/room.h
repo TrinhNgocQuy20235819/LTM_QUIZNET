@@ -73,45 +73,54 @@ typedef struct {
 void init_rooms_from_db(sqlite3 *db);
 
 /**
- * Xử lý lệnh CREATE_ROOM|{"room_name":"...","question_category":"all","duration_minutes":15,"easy_count":2,"medium_count":1,"hard_count":1,"start_time":"2026-11-26 20:00:00","allowed_users":["sinhvien1"],"is_public":0}
+ * Tạo phòng thi chính thức (Giảng viên) hoặc phòng luyện tập riêng tư (Sinh viên).
+ * CMD: CREATE_ROOM|{"room_name":"Thi LTM","question_category":"all","duration_minutes":15,"easy_count":2,"medium_count":1,"hard_count":1,"started_at":"2026-12-10 08:00:00","ended_at":"2026-12-10 09:00:00","allowed_users":["sinhvien1"]}
  */
 void handle_create_room(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
 
 /**
- * Xử lý lệnh LIST_ROOMS|{} - Chỉ trả về các phòng client hiện tại có quyền thấy
+ * Lấy danh sách phòng mà người dùng hiện tại có quyền thấy (tách biệt exam / practice).
+ * CMD: LIST_ROOMS|{"room_type":"exam"}
  */
 void handle_list_rooms(ClientSession *client, const char *payload);
 
 /**
- * Selective Broadcast: Đẩy danh sách phòng cập nhật tới các client đang online đủ quyền
+ * Selective Broadcast: Đẩy danh sách phòng cập nhật tới các client đang online đủ quyền.
  */
 void broadcast_lobby_for_room(const ExamRoom *target_room, ClientSession all_clients[], int max_clients);
 
 /**
- * Xử lý lệnh JOIN_ROOM|{"room_id": 1}
+ * Tham gia vào phòng thi hoặc kết nối lại khi đang thi (không cần nhập mã phòng).
+ * CMD: JOIN_ROOM|{"room_id":1}
  */
 void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload);
 
 /**
- * Xử lý lệnh rời phòng chủ động: LEAVE_ROOM|{"room_id": 1}
+ * Rời phòng chủ động (xóa khỏi sảnh chờ nếu chưa thi, hoặc đánh dấu Offline nếu đang thi).
+ * CMD: LEAVE_ROOM|{"room_id":1}
  */
 void handle_leave_room(sqlite3 *db, ClientSession *client, const char *payload);
 
 /**
- * Dọn dẹp hoặc đánh dấu Offline ở các phòng khi Client bị rớt mạng / đóng socket / Logout
+ * Dọn dẹp hoặc đánh dấu Offline ở các phòng khi Client bị rớt mạng / đóng socket / Logout.
  */
 void handle_client_disconnect_from_rooms(sqlite3 *db, int sock_fd);
 
 /**
- * Chủ phòng bấm bắt đầu bài thi thủ công: START_EXAM|{"room_id": 1}
+ * Chủ phòng bấm mở phòng thi sớm trước giờ hẹn (trả về EXAM_OPENED, chưa phát đề).
+ * CMD: START_EXAM|{"room_id":1}
  */
 void handle_start_exam(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
 
 /**
- * Hàm quét mỗi 1 giây: tự động mở đề khi tới started_at và tự động đóng phòng khi tới ended_at
+ * Hàm quét mỗi 1 giây: tự động mở phòng khi tới started_at và tự động đóng phòng khi tới ended_at.
  */
 void check_room_timers(sqlite3 *db, ClientSession all_clients[], int max_clients);
 
+/**
+ * Thí sinh ấn "Bắt đầu làm bài" để ghi nhận thời gian bắt đầu và nhận đề thi (đã ẩn đáp án).
+ * CMD: BEGIN_EXAM|{"room_id":1}
+ */
 void handle_begin_exam(sqlite3 *db, ClientSession *client, const char *payload);
 
 extern ExamRoom g_rooms[MAX_ROOMS];

@@ -4,8 +4,13 @@
 #include <time.h>
 #include <pthread.h>
 
+// Mutex bảo vệ thao tác ghi file log khi nhiều luồng truy cập đồng thời
 static pthread_mutex_t g_log_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+/**
+ * Ghi nhật ký sự kiện mạng song song ra file `network.log` và bảng SQLite `activity_logs`.
+ * Lưu trữ đầy đủ: Thời gian thực, Socket FD, Địa chỉ IP:Port, Username, Role, Sự kiện và Trạng thái.
+ */
 void log_network_event(sqlite3 *db, const ClientSession *client, 
                         const char *event, const char *status, const char *details) {
     // 1. Lấy thời gian thực hiện tại dạng YYYY-MM-DD HH:MM:SS

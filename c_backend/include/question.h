@@ -6,22 +6,26 @@
 
 
 /**
- * Lấy danh sách câu hỏi theo bộ lọc: CMD GET_QUESTIONS|{"difficulty":"all", "category":"all"}
+ * Lấy danh sách câu hỏi theo bộ lọc (chỉ Giảng viên hoặc Admin, chặn Sinh viên).
+ * CMD: GET_QUESTIONS|{"difficulty":"easy","category":"all"}
  */
 void handle_get_questions(sqlite3 *db, ClientSession *client, const char *payload);
 
 /**
- * Thêm câu hỏi mới (Kiểm tra quyền role == "admin"): CMD ADD_QUESTION|{...}
+ * Thêm câu hỏi mới vào kho đề (chỉ Giảng viên hoặc Admin).
+ * CMD: ADD_QUESTION|{"content":"Giao thuc nao huong ket noi?","option_a":"UDP","option_b":"TCP","option_c":"IP","option_d":"ICMP","correct_answer":"B","difficulty":"easy","category":"Giao thuc Mang","explanation":"TCP la giao thuc huong ket noi","purpose":"exam"}
  */
 void handle_add_question(sqlite3 *db, ClientSession *client, const char *payload);
 
 /**
- * Lấy danh sách chủ đề câu hỏi: CMD GET_CATEGORIES|{}
+ * Lấy danh sách chủ đề kiến thức hiện có trong ngân hàng câu hỏi.
+ * CMD: GET_CATEGORIES|{}
  */
 void handle_get_categories(sqlite3 *db, ClientSession *client);
 
 /**
- * Lấy danh sách tài khoản sinh viên để Host chọn vào phòng thi: CMD GET_STUDENTS_LIST|{}
+ * Lấy danh sách sinh viên kèm bộ lọc lớp/khóa học (chỉ Giảng viên hoặc Admin).
+ * CMD: GET_STUDENTS_LIST|{"class_name":"D21CQCN01","course":"K21"}
  */
 void handle_get_students_list(sqlite3 *db, ClientSession *client, const char *payload);
 

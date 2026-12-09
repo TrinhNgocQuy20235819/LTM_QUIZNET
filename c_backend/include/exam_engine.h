@@ -5,19 +5,33 @@
 #include "stream_io.h"
 #include "room.h"
 
-// Cập nhật đáp án thời gian thực: UPDATE_ANSWER|{"room_id":1,"question_id":5,"answer":"B"}
+/**
+ * Cập nhật đáp án thời gian thực trên RAM trong lúc làm bài.
+ * CMD: UPDATE_ANSWER|{"room_id":1,"question_id":5,"answer":"B"}
+ */
 void handle_update_answer(sqlite3 *db, ClientSession *client, const char *payload);
 
-// Thí sinh nộp bài sớm (dùng chung cho cả phòng exam & practice): SUBMIT_EXAM|{"room_id":1}
+/**
+ * Thí sinh nộp bài sớm hoặc nộp bài luyện tập (dùng chung cho cả phòng exam & practice).
+ * CMD: SUBMIT_EXAM|{"room_id":1,"answers":{"5":"B","8":"C"}}
+ */
 void handle_submit_exam(sqlite3 *db, ClientSession *client, const char *payload);
 
-// Tự động chấm điểm cho tất cả thí sinh chưa nộp khi hết giờ (ended_at) & broadcast EXAM_FINISHED
+/**
+ * Tự động chấm điểm cho tất cả thí sinh chưa nộp khi hết giờ (ended_at) & broadcast EXAM_FINISHED.
+ */
 void finish_and_broadcast_room(sqlite3 *db, ExamRoom *room);
 
-// Xem bảng xếp hạng & kết quả phòng đã kết thúc: GET_ROOM_RESULTS|{"room_id":1}
+/**
+ * Xem bảng xếp hạng & kết quả phòng thi đã kết thúc.
+ * CMD: GET_ROOM_RESULTS|{"room_id":1}
+ */
 void handle_get_room_results(sqlite3 *db, ClientSession *client, const char *payload);
 
-// Ghi nhận chuyển tab gian lận & cảnh báo Giảng viên: TAB_SWITCH|{"room_id":1}
+/**
+ * Ghi nhận hành vi chuyển tab gian lận & gửi cảnh báo tới Giảng viên (Host).
+ * CMD: TAB_SWITCH|{"room_id":1}
+ */
 void handle_tab_switch(sqlite3 *db, ClientSession *client, const char *payload);
 
 #endif

@@ -5,6 +5,10 @@
 #include <string.h>
 #include <ctype.h>
 
+/**
+ * Lấy danh sách lịch sử các bài thi / luyện tập đã nộp của người dùng (CMD: GET_HISTORY).
+ * Truy vấn trực tiếp từ `participants JOIN rooms` (hỗ trợ lọc room_type: all/exam/practice).
+ */
 void handle_get_history(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -66,6 +70,10 @@ void handle_get_history(sqlite3 *db, ClientSession *client, const char *payload)
     if (root) cJSON_Delete(root);
 }
 
+/**
+ * Xem chi tiết từng câu hỏi, đáp án đã chọn, đáp án đúng và giải thích của 1 bài đã nộp (CMD: GET_HISTORY_DETAIL).
+ * Kiểm tra p.user_id = client->user_id AND p.is_submitted = 1 để đảm bảo không xem lén bài chưa nộp.
+ */
 void handle_get_history_detail(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -161,6 +169,12 @@ void handle_get_history_detail(sqlite3 *db, ClientSession *client, const char *p
     sqlite3_finalize(stmt);
 }
 
+/**
+ * Tổng hợp chỉ số KPI (điểm TB, cao nhất, % chính xác) và dữ liệu cho 3 biểu đồ Chart.js (CMD: GET_ANALYTICS):
+ *  1. Line Chart: Biến động điểm số qua từng bài thi (`score_trend`)
+ *  2. Bar Chart: Tỷ lệ làm đúng theo 3 mức độ khó (`difficulty_accuracy`)
+ *  3. Doughnut Chart: Tổng số câu đúng / sai / chưa làm
+ */
 void handle_get_analytics(sqlite3 *db, ClientSession *client) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");

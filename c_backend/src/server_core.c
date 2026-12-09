@@ -105,6 +105,10 @@ void dispatch_command(ClientSession *client, char *line) {
     }
 }
 
+/**
+ * Điểm khởi chạy chính của C TCP Socket Server:
+ * Khởi tạo SQLite, nạp phòng thi, mở Master Socket (Port 9000) và chạy vòng lặp I/O Multiplexing select().
+ */
 int main(int argc, char *argv[]) {
     signal(SIGPIPE, SIG_IGN); // Tránh crash server khi client đột ngột ngắt kết nối lúc đang send()
 

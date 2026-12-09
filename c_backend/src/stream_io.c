@@ -7,6 +7,9 @@
 #include <sys/socket.h>
 #include <errno.h>
 
+/**
+ * Khởi tạo lại toàn bộ trạng thái mặc định cho một slot ClientSession.
+ */
 void init_client_session(ClientSession *client) {
     client->sock_fd = -1;
     memset(client->ip_addr, 0, sizeof(client->ip_addr));
@@ -19,6 +22,9 @@ void init_client_session(ClientSession *client) {
     memset(client->role, 0, sizeof(client->role));
 }
 
+/**
+ * Gửi đủ toàn bộ len byte qua TCP socket (xử lý trường hợp send() chỉ gửi được 1 phần).
+ */
 int send_all(int sock_fd, const char *data, size_t len) {
     size_t total_sent = 0;
     while (total_sent < len) {
@@ -31,6 +37,10 @@ int send_all(int sock_fd, const char *data, size_t len) {
     return 0;
 }
 
+/**
+ * Đóng gói và gửi bản tin theo chuẩn truyền dòng `CMD|JSON_PAYLOAD\n`.
+ * Tự động in JSON thụt lề ra màn hình Server để dễ theo dõi nhưng vẫn giữ 1 dòng trên mạng.
+ */
 int send_line(int sock_fd, const char *cmd, const char *json_payload) {
     if (sock_fd < 0 || !cmd) return -1;
     const char *payload = json_payload ? json_payload : "{}";
@@ -64,6 +74,10 @@ int send_line(int sock_fd, const char *cmd, const char *json_payload) {
     return res;
 }
 
+/**
+ * Đọc dữ liệu mới từ socket vào cuối bộ đệm recv_buf của client.
+ * Trả về >0 (số byte nhận), 0 (client đóng kết nối), hoặc -1 (lỗi).
+ */
 int read_into_buffer(ClientSession *client) {
     int space_left = MAX_RECV_BUF - client->buf_len - 1;
     if (space_left <= 0) {
@@ -87,6 +101,10 @@ int read_into_buffer(ClientSession *client) {
     }
 }
 
+/**
+ * Tách 1 dòng lệnh hoàn chỉnh kết thúc bằng '\n' từ bộ đệm recv_buf.
+ * Dịch phần dữ liệu còn dư lên đầu buffer để chống dính gói / phân mảnh gói TCP.
+ */
 int extract_line(ClientSession *client, char *out_line, size_t max_len) {
     char *newline_ptr = memchr(client->recv_buf, '\n', (size_t)client->buf_len);
     if (!newline_ptr) {

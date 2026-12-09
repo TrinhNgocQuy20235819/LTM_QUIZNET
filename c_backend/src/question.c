@@ -6,6 +6,10 @@
 #include <unistd.h>
 
 
+/**
+ * Truy vấn danh sách câu hỏi trong kho đề theo độ khó và chủ đề (CMD: GET_QUESTIONS).
+ * Áp dụng phân quyền RBAC: chặn Sinh viên xem trộm kho đề (chỉ teacher/admin được phép).
+ */
 void handle_get_questions(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -74,6 +78,10 @@ void handle_get_questions(sqlite3 *db, ClientSession *client, const char *payloa
     if (root) cJSON_Delete(root);
 }
 
+/**
+ * Thêm câu hỏi mới vào kho đề thi (CMD: ADD_QUESTION).
+ * Chỉ tài khoản có quyền `teacher` hoặc `admin` mới được phép thêm.
+ */
 void handle_add_question(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Chua dang nhap!\"}");
@@ -134,6 +142,10 @@ void handle_add_question(sqlite3 *db, ClientSession *client, const char *payload
     cJSON_Delete(root);
 }
 
+/**
+ * Lấy danh sách các chủ đề kiến thức hiện có trong ngân hàng đề (CMD: GET_CATEGORIES).
+ * Mở cho tất cả người dùng đã đăng nhập (kể cả sinh viên chọn chủ đề luyện tập).
+ */
 void handle_get_categories(sqlite3 *db, ClientSession *client) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -166,6 +178,10 @@ void handle_get_categories(sqlite3 *db, ClientSession *client) {
     cJSON_Delete(res);
 }
 
+/**
+ * Lấy danh sách tài khoản sinh viên kèm hồ sơ lớp/khóa học (CMD: GET_STUDENTS_LIST).
+ * Chỉ `teacher` hoặc `admin` mới được phép gọi (hỗ trợ lọc theo class_name và course).
+ */
 void handle_get_students_list(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");

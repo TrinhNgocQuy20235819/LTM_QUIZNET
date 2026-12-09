@@ -112,6 +112,10 @@ static char *build_rooms_json_for_client(const ClientSession *client, const char
     return out;
 }
 
+/**
+ * Selective Broadcast: Chỉ đẩy cập nhật danh sách phòng `LOBBY_ROOMS_UPDATE`
+ * tới những socket đang online có quyền truy cập vào `target_room`.
+ */
 void broadcast_lobby_for_room(const ExamRoom *target_room, ClientSession all_clients[], int max_clients) {
     for (int i = 0; i < max_clients; i++) {
         if (all_clients[i].sock_fd > 0 && all_clients[i].is_logged_in) {
@@ -128,6 +132,9 @@ void broadcast_lobby_for_room(const ExamRoom *target_room, ClientSession all_cli
     }
 }
 
+/**
+ * Nạp danh sách các phòng từ SQLite lên RAM (`g_rooms[]`) khi Server khởi động.
+ */
 void init_rooms_from_db(sqlite3 *db) {
     const char *sql =
         "SELECT r.id, r.room_name, r.host_id, IFNULL(u.username, 'unknown'), r.room_type, "
@@ -195,6 +202,11 @@ void init_rooms_from_db(sqlite3 *db) {
     printf("[ROOMS] Da nap %d phong thi tu SQLite vao RAM.\n", g_room_count);
 }
 
+/**
+ * Tạo phòng thi hoặc phòng luyện tập mới (CMD: CREATE_ROOM).
+ * Phân quyền RBAC: Teacher/Admin tạo phòng `exam` (Whitelist, không công khai);
+ * Student chỉ tạo phòng `practice` riêng tư. Kiểm tra đủ câu hỏi trước khi tạo.
+ */
 void handle_create_room(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -363,6 +375,10 @@ void handle_create_room(sqlite3 *db, ClientSession *client, ClientSession all_cl
     broadcast_lobby_for_room(created_room, all_clients, max_clients);
 }
 
+/**
+ * Lấy danh sách phòng mà người dùng hiện tại được phép thấy (CMD: LIST_ROOMS).
+ * Hỗ trợ lọc riêng giữa danh sách phòng thi (`exam`) và phòng luyện tập (`practice`).
+ */
 void handle_list_rooms(ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -503,6 +519,11 @@ static void broadcast_room_participants(const ExamRoom *room, const char *event_
     free(str);
 }
 
+/**
+ * Tham gia vào phòng thi hoặc kết nối lại (CMD: JOIN_ROOM).
+ * Chống lộ đề trước giờ thi: khi phòng ở trạng thái waiting, chỉ bốc sẵn ID câu hỏi ở DB
+ * và trả về JOIN_ROOM_OK (chưa gửi nội dung câu hỏi). Hỗ trợ PARTICIPANT_RECONNECTED.
+ */
 void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -686,6 +707,10 @@ static int remove_or_offline_in_room(sqlite3 *db, ExamRoom *room, int sock_fd) {
     return found;
 }
 
+/**
+ * Rời phòng chủ động (CMD: LEAVE_ROOM).
+ * Xóa khỏi sảnh chờ nếu phòng chưa bắt đầu; hoặc giữ nguyên bài làm (đánh dấu Offline) nếu đang thi.
+ */
 void handle_leave_room(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -782,6 +807,10 @@ static void execute_start_exam(sqlite3 *db, ExamRoom *room, ClientSession all_cl
     broadcast_lobby_for_room(room, all_clients, max_clients);
 }
 
+/**
+ * Chủ phòng bấm mở phòng thi sớm trước giờ hẹn (CMD: START_EXAM).
+ * Phát thông báo `EXAM_OPENED` cho thí sinh (chưa gửi đề cho tới khi thí sinh bấm BEGIN_EXAM).
+ */
 void handle_start_exam(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
@@ -825,6 +854,11 @@ void handle_start_exam(sqlite3 *db, ClientSession *client, ClientSession all_cli
     log_network_event(db, client, "START_EXAM", "OK", log_det);
 }
 
+/**
+ * Hàm quét định kỳ 1 giây/lần trong vòng lặp select():
+ * - Tự động mở phòng (`EXAM_OPENED`) khi đến mốc `started_at`.
+ * - Tự động đóng phòng & chấm điểm toàn bộ thí sinh chưa nộp khi quá `ended_at`.
+ */
 void check_room_timers(sqlite3 *db, ClientSession all_clients[], int max_clients) {
     time_t now = time(NULL);
 
@@ -849,6 +883,11 @@ void check_room_timers(sqlite3 *db, ClientSession all_clients[], int max_clients
     }
 }
 
+/**
+ * Thí sinh ấn "Bắt đầu làm bài" sau khi phòng đã mở (CMD: BEGIN_EXAM).
+ * Ghi nhận thời điểm bắt đầu riêng (`participants.started_at`), tính thời gian còn lại
+ * và phát đề thi đã ẩn hoàn toàn đáp án đúng & giải thích (`BEGIN_EXAM_OK`).
+ */
 void handle_begin_exam(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");

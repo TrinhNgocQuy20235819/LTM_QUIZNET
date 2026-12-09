@@ -6,6 +6,11 @@
 #include <unistd.h>
 
 
+/**
+ * Đăng ký tài khoản sinh viên mới (CMD: REGISTER).
+ * Lưu thông tin xác thực vào bảng `users` (mặc định role = 'student')
+ * và lưu hồ sơ lớp/khóa học vào bảng `students` (quan hệ 1-1).
+ */
 void handle_register(sqlite3 *db, ClientSession *client, const char *payload) {
     cJSON *root = cJSON_Parse(payload);
     if (!root) {
@@ -67,6 +72,11 @@ void handle_register(sqlite3 *db, ClientSession *client, const char *payload) {
     cJSON_Delete(root);
 }
 
+/**
+ * Đăng nhập & gắn phiên làm việc vào Socket FD (CMD: LOGIN).
+ * Tự động kiểm tra đăng nhập trùng lặp: nếu tài khoản đang online ở socket khác
+ * sẽ gửi FORCE_LOGOUT và đóng kết nối cũ trước khi cấp phiên mới.
+ */
 void handle_login(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
     cJSON *root = cJSON_Parse(payload);
     if (!root) {
@@ -141,6 +151,11 @@ void handle_login(sqlite3 *db, ClientSession *client, ClientSession all_clients[
     cJSON_Delete(root);
 }
 
+/**
+ * Đăng xuất chủ động (CMD: LOGOUT).
+ * Xóa thông tin phiên (is_logged_in, username, role) nhưng vẫn giữ nguyên kết nối TCP
+ * để người dùng có thể đăng nhập tài khoản khác mà không cần kết nối lại.
+ */
 void handle_logout(ClientSession *client) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Ban chua dang nhap!\"}");

@@ -73,6 +73,19 @@ const API = {
     throw new Error('Backend C hiện chưa hỗ trợ xóa câu hỏi');
   },
 
+  async getStudentsList(className = 'all', course = 'all') {
+    try {
+      return await WSBridge.request(
+        'GET_STUDENTS_LIST',
+        { class_name: className, course },
+        ['STUDENTS_LIST']
+      );
+    } catch (err) {
+      console.error('Lỗi khi tải danh sách sinh viên:', err);
+      return { total: 0, students: [] };
+    }
+  },
+
   // ================= 3. PHÒNG THI TRỰC TUYẾN =================
   async getRooms(roomType = 'all') {
     try {

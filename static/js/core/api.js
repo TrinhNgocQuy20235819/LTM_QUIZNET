@@ -1,0 +1,224 @@
+/**
+ * api.js - Tầng giao tiếp nghiệp vụ với Backend C qua WSBridge (CMD|JSON_PAYLOAD)
+ * Hỗ trợ: Xác thực (Auth), Phân quyền (Student / Teacher / Admin), Phòng thi, Câu hỏi, Thống kê & Quản trị CSDL
+ */
+
+const API = {
+  getAuthHeaders(extra = {}) {
+    const user = (window.appState && window.appState.user) ? window.appState.user : null;
+    const headers = { ...extra };
+    if (user && user.username) {
+      headers['X-User-Name'] = encodeURIComponent(user.username);
+      headers['X-User-Role'] = user.role || 'student';
+    }
+    return headers;
+  },
+
+  // ================= 1. XÁC THỰC (AUTH QUA WEBSOCKET) =================
+  async login(username, password) {
+    const data = await WSBridge.request(
+      'LOGIN',
+      { username, password },
+      ['LOGIN_OK'],
+      ['LOGIN_ERR']
+    );
+    return {
+      success: true,
+      user: {
+        username: data.username,
+        role: data.role,
+        full_name: data.username
+      }
+    };
+  },
+
+  async register(username, password, full_name) {
+    await WSBridge.request(
+      'REGISTER',
+      { username, password, full_name },
+      ['REGISTER_OK'],
+      ['REGISTER_ERR']
+    );
+    // Đăng ký xong tự đăng nhập luôn để khớp luồng của app.js
+    return await this.login(username, password);
+  },
+
+  // ================= 2. NGÂN HÀNG CÂU HỎI (CHỈ GIẢNG VIÊN) =================
+  async getCategories() {
+    try {
+      return await WSBridge.request('GET_CATEGORIES', {}, ['CATEGORIES_LIST']);
+    } catch (err) {
+      console.error('Lỗi khi tải danh mục chủ đề:', err);
+      return { categories: [] };
+    }
+  },
+
+  async getQuestions(difficulty = 'all', category = 'all', search = '') {
+    return await WSBridge.request(
+      'GET_QUESTIONS',
+      { difficulty, category, search },
+      ['QUESTIONS_LIST']
+    );
+  },
+
+  async addQuestion(questionData) {
+    return await WSBridge.request(
+      'ADD_QUESTION',
+      questionData,
+      ['ADD_QUESTION_OK']
+    );
+  },
+
+  async deleteQuestion(questionId) {
+    throw new Error('Backend C hiện chưa hỗ trợ xóa câu hỏi');
+  },
+
+  // ================= 3. PHÒNG THI TRỰC TUYẾN =================
+  async getRooms(roomType = 'all') {
+    try {
+      return await WSBridge.request('LIST_ROOMS', { room_type: roomType }, ['ROOMS_LIST']);
+    } catch (err) {
+      console.error('Lỗi khi tải danh sách phòng thi:', err);
+      return { rooms: [] };
+    }
+  },
+
+  async createRoom(roomData) {
+    const data = await WSBridge.request(
+      'CREATE_ROOM',
+      roomData,
+      ['CREATE_ROOM_OK'],
+      ['CREATE_ROOM_ERR']
+    );
+    return {
+      ...data,
+      room_code: data.room_code || String(data.room_id || '')
+    };
+  },
+
+  async deleteRoom(roomCode) {
+    throw new Error('Backend C hiện chưa hỗ trợ xóa phòng thi');
+  },
+
+  async getRoomDetail(roomCode) {
+    const res = await this.getRooms('all');
+    const room = (res.rooms || []).find(
+      (r) => String(r.room_id) === String(roomCode) || String(r.room_code) === String(roomCode)
+    );
+    if (!room) throw new Error('Không tìm thấy phòng thi');
+    return room;
+  },
+
+  async getRoomResults(roomCode) {
+    return await WSBridge.request(
+      'GET_ROOM_RESULTS',
+      { room_id: Number(roomCode) },
+      ['ROOM_RESULTS_OK']
+    );
+  },
+
+  // ================= 4. CHẾ ĐỘ LUYỆN TẬP =================
+  async startPractice(practiceConfig) {
+    // Tạo phòng luyện tập riêng tư + vào phòng + bắt đầu lấy đề
+    const created = await this.createRoom({
+      ...practiceConfig,
+      room_type: 'practice',
+      is_public: false
+    });
+    const roomId = Number(created.room_id || created.room_code);
+    await WSBridge.request('JOIN_ROOM', { room_id: roomId }, ['JOIN_ROOM_OK'], ['JOIN_ROOM_ERR']);
+    const exam = await WSBridge.request('BEGIN_EXAM', { room_id: roomId }, ['BEGIN_EXAM_OK'], ['BEGIN_EXAM_ERR']);
+    return { ...exam, room_id: roomId, room_code: String(roomId) };
+  },
+
+  async submitPractice(submissionData) {
+    const roomId = Number(submissionData.room_id || submissionData.room_code);
+    return await WSBridge.request(
+      'SUBMIT_EXAM',
+      { room_id: roomId },
+      ['SUBMIT_EXAM_OK'],
+      ['SUBMIT_ERR']
+    );
+  },
+
+  // ================= 5. LỊCH SỬ & THỐNG KÊ =================
+  async getUserHistory(userName) {
+    try {
+      return await WSBridge.request(
+        'GET_HISTORY',
+        { username: userName || '' },
+        ['HISTORY_LIST']
+      );
+    } catch (err) {
+      console.error('Lỗi khi lấy lịch sử làm bài:', err);
+      return { history: [] };
+    }
+  },
+
+  async getHistoryDetail(historyId) {
+    return await WSBridge.request(
+      'GET_HISTORY_DETAIL',
+      { participant_id: Number(historyId) },
+      ['HISTORY_DETAIL']
+    );
+  },
+
+  async getUserAnalytics(userName) {
+    try {
+      return await WSBridge.request('GET_ANALYTICS', { username: userName || '' }, ['ANALYTICS_DATA']);
+    } catch (err) {
+      console.error('Lỗi khi lấy thống kê:', err);
+      return null;
+    }
+  },
+
+  async getTeacherAnalytics(studentFilter = 'all') {
+    return await WSBridge.request(
+      'GET_ANALYTICS',
+      { student: studentFilter },
+      ['ANALYTICS_DATA']
+    );
+  },
+
+  // ================= 6. QUẢN TRỊ ADMIN (PHÂN QUYỀN & KHÔI PHỤC CSDL) =================
+  async adminGetUsers() {
+    return await WSBridge.request('GET_ALL_USERS', {}, ['ALL_USERS_LIST']);
+  },
+
+  async adminUpdateRole(userId, role) {
+    return await WSBridge.request(
+      'SET_USER_ROLE',
+      { user_id: Number(userId), role },
+      ['SET_ROLE_OK']
+    );
+  },
+
+  async adminCreateUser(userData) {
+    return await WSBridge.request(
+      'REGISTER',
+      userData,
+      ['REGISTER_OK'],
+      ['REGISTER_ERR']
+    );
+  },
+
+  async adminDeleteUser(userId) {
+    throw new Error('Backend C hiện chưa hỗ trợ xóa tài khoản');
+  },
+
+  async adminGetDbStatus() {
+    return { status: 'online', engine: 'SQLite3 C Backend' };
+  },
+
+  async adminBackupDb() {
+    return await WSBridge.request('DB_BACKUP', {}, ['DB_BACKUP_OK']);
+  },
+
+  async adminRestoreDb(filename) {
+    return await WSBridge.request('DB_RESTORE', { filename }, ['DB_RESTORE_OK']);
+  },
+
+  async adminResetDb() {
+    throw new Error('Backend C hiện chưa hỗ trợ reset CSDL từ Web');
+  }
+};

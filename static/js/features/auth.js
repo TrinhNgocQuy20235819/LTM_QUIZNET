@@ -3,13 +3,23 @@
  */
 
 function initAuthSystem() {
-  document.getElementById('btn-logout')?.addEventListener('click', () => {
+  document.getElementById('btn-logout')?.addEventListener('click', async () => {
     wsClient.disconnectRoom();
-    openAuthModal();
+    try {
+      if (window.appState?.user) {
+        await API.logout();
+      }
+    } catch (_) {
+      // Bỏ qua nếu socket đã đóng trước đó
+    }
+    window.appState.user = null;
+    window.appState.userName = '';
+    localStorage.removeItem('quiz_auth_user');
+    openAuthModal(false);
   });
 
   document.getElementById('btn-user-profile')?.addEventListener('click', () => {
-    openAuthModal();
+    openAuthModal(true);
   });
 
   document.getElementById('form-login')?.addEventListener('submit', async (e) => {
@@ -31,12 +41,23 @@ function initAuthSystem() {
   document.getElementById('form-register')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fn = document.getElementById('reg-fullname').value.trim();
+    const sc = document.getElementById('reg-student-code')?.value.trim() || '';
+    const cl = document.getElementById('reg-class-name')?.value.trim() || '';
+    const co = document.getElementById('reg-course')?.value.trim() || '';
     const u = document.getElementById('reg-username').value.trim();
     const p = document.getElementById('reg-password').value;
+    const cp = document.getElementById('reg-confirm-password')?.value || '';
+
+    if (p !== cp) {
+      window.showToast('Mật khẩu nhập lại không khớp!', 'error');
+      return;
+    }
+
     try {
-      const res = await API.register(u, p, fn);
+      const res = await API.register(u, p, fn, sc, cl, co);
       if (res.success && res.user) {
         document.getElementById('modal-auth')?.classList.remove('active');
+        document.getElementById('form-register')?.reset();
         applyUserSession(res.user);
         window.showToast('Đăng ký và đăng nhập tài khoản Sinh viên thành công!', 'success');
       }
@@ -79,8 +100,12 @@ window.quickLogin = async function(username, password) {
   }
 };
 
-function openAuthModal() {
+function openAuthModal(allowClose = false) {
   window.switchAuthMode('login');
+  const closeBtn = document.getElementById('btn-close-auth-modal');
+  if (closeBtn) {
+    closeBtn.style.display = (allowClose && window.appState?.user) ? 'inline-flex' : 'none';
+  }
   document.getElementById('modal-auth')?.classList.add('active');
 }
 

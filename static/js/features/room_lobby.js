@@ -233,7 +233,15 @@ window.joinRoom = function(roomCode) {
         renderLobbyWaitingRoom(roomCode, { ...window.appState.currentRoomInfo, status: 'finished' });
         loadHostRoomMonitor(roomCode);
       } else {
-        renderExamFinishedScreen(msg.room_code, msg.leaderboard || [], msg.personal_result);
+        if (typeof examEngine !== 'undefined') {
+          examEngine.isSubmitted = true;
+          if (examEngine.timerInterval) {
+            clearInterval(examEngine.timerInterval);
+            examEngine.timerInterval = null;
+          }
+        }
+        window.showToast('🔴 Kỳ thi đã kết thúc! Hệ thống đã tự động thu bài.', 'info');
+        window.viewMySubmittedRoomResult(msg.room_id || msg.room_code || roomCode);
       }
     },
 

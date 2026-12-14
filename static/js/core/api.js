@@ -27,20 +27,24 @@ const API = {
       user: {
         username: data.username,
         role: data.role,
-        full_name: data.username
+        full_name: data.full_name || data.username
       }
     };
   },
 
-  async register(username, password, full_name) {
+  async register(username, password, full_name, student_code = '', class_name = '', course = '') {
     await WSBridge.request(
       'REGISTER',
-      { username, password, full_name },
+      { username, password, full_name, student_code, class_name, course },
       ['REGISTER_OK'],
       ['REGISTER_ERR']
     );
     // Đăng ký xong tự đăng nhập luôn để khớp luồng của app.js
     return await this.login(username, password);
+  },
+
+  async logout() {
+    return await WSBridge.request('LOGOUT', {}, ['LOGOUT_OK']);
   },
 
   // ================= 2. NGÂN HÀNG CÂU HỎI (CHỈ GIẢNG VIÊN) =================

@@ -2,6 +2,97 @@
  * rooms.js - Quản lý danh sách phòng thi, tìm kiếm/lọc và tạo phòng thi mới
  */
 
+// Lưu danh sách sinh viên và tập username đã chọn cho Modal Tạo phòng
+let crAllStudents = [];
+let crSelectedUsers = new Set();
+
+function formatDateTimeForServer(dtLocalValue) {
+  if (!dtLocalValue) return '';
+  // Chuyển "YYYY-MM-DDTHH:MM" -> "YYYY-MM-DD HH:MM:00"
+  const formatted = dtLocalValue.replace('T', ' ');
+  return formatted.length === 16 ? `${formatted}:00` : formatted;
+}
+
+function updateSelectedStudentsCount() {
+  const countEl = document.getElementById('cr-selected-count');
+  if (countEl) countEl.textContent = `Đã chọn: ${crSelectedUsers.size} sinh viên`;
+}
+
+function getFilteredStudentsForCreateRoom() {
+  const classFilter = document.getElementById('cr-student-class-filter')?.value || 'all';
+  const search = (document.getElementById('cr-student-search')?.value || '').toLowerCase().trim();
+
+  return crAllStudents.filter((s) => {
+    if (classFilter !== 'all' && s.class_name !== classFilter) return false;
+    if (search) {
+      const matchName = (s.full_name || '').toLowerCase().includes(search);
+      const matchUser = (s.username || '').toLowerCase().includes(search);
+      const matchCode = (s.student_code || '').toLowerCase().includes(search);
+      return matchName || matchUser || matchCode;
+    }
+    return true;
+  });
+}
+
+function renderCreateRoomStudentsList() {
+  const container = document.getElementById('cr-students-list');
+  if (!container) return;
+
+  const filtered = getFilteredStudentsForCreateRoom();
+  if (filtered.length === 0) {
+    container.innerHTML = `<div style="text-align:center; color:var(--text-muted); font-size:0.85rem; padding:1rem;">Không có sinh viên nào phù hợp.</div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map((s) => {
+    const checked = crSelectedUsers.has(s.username) ? 'checked' : '';
+    const subInfo = [s.username, s.student_code, s.class_name].filter(Boolean).join(' • ');
+    return `
+      <label style="display:flex; align-items:center; gap:0.6rem; padding:0.4rem 0.5rem; border-radius:6px; cursor:pointer; font-size:0.88rem;">
+        <input type="checkbox" class="cr-student-checkbox" value="${escapeHtml(s.username)}" ${checked}>
+        <span style="font-weight:600;">${escapeHtml(s.full_name || s.username)}</span>
+        <span style="font-size:0.78rem; color:var(--text-muted);">(${escapeHtml(subInfo)})</span>
+      </label>
+    `;
+  }).join('');
+
+  container.querySelectorAll('.cr-student-checkbox').forEach((cb) => {
+    cb.addEventListener('change', (e) => {
+      const uname = e.target.value;
+      if (e.target.checked) crSelectedUsers.add(uname);
+      else crSelectedUsers.delete(uname);
+      updateSelectedStudentsCount();
+    });
+  });
+}
+
+async function loadCreateRoomFormData() {
+  crSelectedUsers.clear();
+  updateSelectedStudentsCount();
+
+  // 1. Nạp danh mục chủ đề
+  const catSelect = document.getElementById('cr-category');
+  if (catSelect) {
+    const catRes = await API.getCategories();
+    const cats = catRes.categories || [];
+    catSelect.innerHTML = '<option value="all">Tất cả chủ đề</option>' +
+      cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  }
+
+  // 2. Nạp danh sách sinh viên & bộ lọc lớp
+  const stRes = await API.getStudentsList('all', 'all');
+  crAllStudents = stRes.students || [];
+
+  const classSelect = document.getElementById('cr-student-class-filter');
+  if (classSelect) {
+    const classes = [...new Set(crAllStudents.map((s) => s.class_name).filter(Boolean))].sort();
+    classSelect.innerHTML = '<option value="all">Tất cả các lớp</option>' +
+      classes.map((cls) => `<option value="${escapeHtml(cls)}">${escapeHtml(cls)}</option>`).join('');
+  }
+
+  renderCreateRoomStudentsList();
+}
+
 function initRoomsTab() {
   document.querySelectorAll('.filter-pill-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -21,29 +112,56 @@ function initRoomsTab() {
       return;
     }
     document.getElementById('modal-create-room')?.classList.add('active');
+    loadCreateRoomFormData();
+  });
+
+  document.getElementById('cr-student-class-filter')?.addEventListener('change', renderCreateRoomStudentsList);
+  document.getElementById('cr-student-search')?.addEventListener('input', renderCreateRoomStudentsList);
+
+  document.getElementById('btn-cr-select-all')?.addEventListener('click', () => {
+    getFilteredStudentsForCreateRoom().forEach((s) => crSelectedUsers.add(s.username));
+    renderCreateRoomStudentsList();
+    updateSelectedStudentsCount();
+  });
+
+  document.getElementById('btn-cr-clear-all')?.addEventListener('click', () => {
+    getFilteredStudentsForCreateRoom().forEach((s) => crSelectedUsers.delete(s.username));
+    renderCreateRoomStudentsList();
+    updateSelectedStudentsCount();
   });
 
   document.getElementById('form-create-room')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = document.getElementById('cr-room-name').value.trim();
+    const category = document.getElementById('cr-category')?.value || 'all';
     const duration = parseInt(document.getElementById('cr-duration').value) || 15;
     const easy = parseInt(document.getElementById('cr-easy').value) || 0;
     const medium = parseInt(document.getElementById('cr-medium').value) || 0;
     const hard = parseInt(document.getElementById('cr-hard').value) || 0;
+    const startedAt = formatDateTimeForServer(document.getElementById('cr-started-at')?.value || '');
+    const endedAt = formatDateTimeForServer(document.getElementById('cr-ended-at')?.value || '');
+    const allowedUsers = Array.from(crSelectedUsers);
 
     if (easy + medium + hard <= 0) {
       alert('Vui lòng thiết lập ít nhất 1 câu hỏi!');
+      return;
+    }
+    if (allowedUsers.length === 0) {
+      alert('Vui lòng chọn ít nhất 1 sinh viên trong danh sách được phép thi!');
       return;
     }
 
     try {
       const res = await API.createRoom({
         room_name: name,
-        host_name: window.appState.userName,
+        question_category: category,
         duration_minutes: duration,
         easy_count: easy,
         medium_count: medium,
-        hard_count: hard
+        hard_count: hard,
+        started_at: startedAt,
+        ended_at: endedAt,
+        allowed_users: allowedUsers
       });
 
       document.getElementById('modal-create-room')?.classList.remove('active');

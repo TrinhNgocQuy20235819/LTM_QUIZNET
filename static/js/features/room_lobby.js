@@ -29,6 +29,10 @@ function initRoomLobby() {
   document.getElementById('btn-sv-tab-exam')?.addEventListener('click', () => switchStudentRoomTab('exam'));
   document.getElementById('btn-sv-tab-result')?.addEventListener('click', () => switchStudentRoomTab('result'));
   document.getElementById('btn-sv-go-result')?.addEventListener('click', () => switchStudentRoomTab('result'));
+  document.getElementById('btn-sv-res-refresh')?.addEventListener('click', () => {
+    const rid = window.appState.lastMyRoomResult?.room_id || wsClient.currentRoomCode;
+    if (rid) window.viewMySubmittedRoomResult(rid);
+  });
 
   document.getElementById('btn-student-begin-exam')?.addEventListener('click', () => {
     const info = window.appState.currentRoomInfo || {};

@@ -102,7 +102,7 @@ void dispatch_command(ClientSession *client, char *line) {
     } else if (strcmp(cmd, "PUBLISH_DETAILS") == 0) {
         handle_publish_details(g_db, client, payload);
     } else if (strcmp(cmd, "PUBLISH_RESULTS") == 0) {
-        handle_publish_results(g_db, client, payload);
+        handle_publish_results(g_db, client, g_clients, MAX_CLIENTS, payload);
     } else if (strcmp(cmd, "END_EXAM") == 0) {
         handle_end_exam(g_db, client, g_clients, MAX_CLIENTS, payload);
     } else if (strcmp(cmd, "CLOSE_ROOM") == 0) {

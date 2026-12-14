@@ -153,7 +153,7 @@ void handle_publish_details(sqlite3 *db, ClientSession *client, const char *payl
  * Giảng viên công bố kết quả (điểm thi và tùy chọn kèm chi tiết bài làm).
  * CMD: PUBLISH_RESULTS|{"room_id":1,"publish_scores":true,"publish_details":false}
  */
-void handle_publish_results(sqlite3 *db, ClientSession *client, const char *payload);
+void handle_publish_results(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
 
 /**
  * Giảng viên kết thúc kỳ thi thủ công (chuyển sang `finished`, tự thu & chấm bài).

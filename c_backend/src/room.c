@@ -1254,7 +1254,7 @@ void handle_publish_details(sqlite3 *db, ClientSession *client, const char *payl
     publish_room_flag(db, client, payload, 1);
 }
 
-void handle_publish_results(sqlite3 *db, ClientSession *client, const char *payload) {
+void handle_publish_results(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
         return;
@@ -1309,13 +1309,16 @@ void handle_publish_results(sqlite3 *db, ClientSession *client, const char *payl
              room_id, room->scores_published ? "true" : "false", room->details_published ? "true" : "false");
 
     const char *ev_name = pub_details ? "DETAILS_PUBLISHED" : "SCORES_PUBLISHED";
-    for (int i = 0; i < room->participant_count; i++) {
-        if (room->participants[i].sock_fd > 0 && !room->participants[i].is_host) {
-            send_line(room->participants[i].sock_fd, ev_name, msg);
+    for (int i = 0; i < max_clients; i++) {
+        if (all_clients[i].sock_fd > 0 && all_clients[i].is_logged_in &&
+            all_clients[i].user_id != room->host_id &&
+            is_client_allowed_in_room(room, &all_clients[i])) {
+            send_line(all_clients[i].sock_fd, ev_name, msg);
         }
     }
     pthread_mutex_unlock(&room->room_lock);
 
+    broadcast_lobby_for_room(room, all_clients, max_clients);
     send_line(client->sock_fd, "PUBLISH_RESULTS_OK", msg);
 }
 

@@ -130,6 +130,40 @@ const API = {
     );
   },
 
+  async getRoomMonitor(roomId) {
+    return await WSBridge.request(
+      'GET_ROOM_MONITOR',
+      { room_id: Number(roomId) },
+      ['ROOM_MONITOR_OK']
+    );
+  },
+
+  async publishRoomScores(roomId) {
+    return await WSBridge.request(
+      'PUBLISH_SCORES',
+      { room_id: Number(roomId) },
+      ['PUBLISH_SCORES_OK']
+    );
+  },
+
+  async publishRoomDetails(roomId) {
+    return await WSBridge.request(
+      'PUBLISH_DETAILS',
+      { room_id: Number(roomId) },
+      ['PUBLISH_DETAILS_OK']
+    );
+  },
+
+  async getMyRoomResult(roomId, userId = null) {
+    const payload = { room_id: Number(roomId) };
+    if (userId !== null && userId !== undefined) payload.user_id = Number(userId);
+    return await WSBridge.request(
+      'GET_MY_ROOM_RESULT',
+      payload,
+      ['MY_ROOM_RESULT_OK']
+    );
+  },
+
   // ================= 4. CHẾ ĐỘ LUYỆN TẬP =================
   async startPractice(practiceConfig) {
     // Tạo phòng luyện tập riêng tư + vào phòng + bắt đầu lấy đề

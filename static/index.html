@@ -137,12 +137,49 @@
         </div>
 
         <!-- Danh sách thí sinh trong phòng -->
-        <div class="participants-list-wrap">
+        <div class="participants-list-wrap" id="lobby-students-wait-wrap">
           <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--text-primary); margin-bottom: 0.75rem;">
             Danh sách trong phòng (<span id="lobby-count-sub">Trực tuyến</span>)
           </h3>
           <div class="participants-grid" id="lobby-participants-grid">
             <!-- Danh sách render từ WebSocket -->
+          </div>
+        </div>
+
+        <!-- Khung Quản Lý & Giám Sát 2 Phần (Chỉ hiển thị cho Giảng viên) -->
+        <div id="host-monitor-panel" style="display: none; margin-top: 1.5rem;">
+          <!-- Phần 1: Thanh Công bố điểm & bài thi -->
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; padding: 1rem 1.25rem; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--bg-tertiary); margin-bottom: 1.25rem;">
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; font-size: 0.88rem;">
+              <span>📊 Điểm thi: <strong id="host-pub-scores-badge" style="color: #f59e0b;">🔒 Chưa công bố</strong></span>
+              <span>📄 Chi tiết bài làm: <strong id="host-pub-details-badge" style="color: #f59e0b;">🔒 Chưa công bố</strong></span>
+            </div>
+            <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+              <button type="button" class="btn btn-sm btn-primary" id="btn-publish-scores">📢 Công Bố Điểm Thi</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-publish-details">📄 Công Bố Bài Thi</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-refresh-monitor">🔄 Làm mới</button>
+            </div>
+          </div>
+
+          <!-- Phần 2: Bảng chi tiết thí sinh trong phòng -->
+          <div style="overflow-x: auto; border: 1px solid var(--card-border); border-radius: var(--radius-md);">
+            <table style="width: 100%; border-collapse: collapse; font-size: 0.88rem; text-align: left;">
+              <thead>
+                <tr style="background: var(--bg-tertiary); border-bottom: 1px solid var(--card-border);">
+                  <th style="padding: 0.75rem 0.9rem;">Thí sinh</th>
+                  <th style="padding: 0.75rem 0.9rem;">MSSV / Lớp</th>
+                  <th style="padding: 0.75rem 0.9rem;">Kết nối</th>
+                  <th style="padding: 0.75rem 0.9rem;">Trạng thái</th>
+                  <th style="padding: 0.75rem 0.9rem;">Thời gian</th>
+                  <th style="padding: 0.75rem 0.9rem;">Chuyển tab</th>
+                  <th style="padding: 0.75rem 0.9rem;">Điểm số</th>
+                  <th style="padding: 0.75rem 0.9rem;">Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody id="host-monitor-tbody">
+                <tr><td colspan="8" style="text-align: center; padding: 1.5rem; color: var(--text-muted);">Chưa có thí sinh nào tham gia phòng.</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
 

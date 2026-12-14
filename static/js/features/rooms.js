@@ -225,7 +225,11 @@ function renderRoomsList(rooms) {
       actionBtn = `<button class="btn btn-primary" onclick="joinRoom('${code}')">${isTeacher ? '🎛️ Vào Quản Lý Phòng' : '🚀 Tham Gia Phòng Thi'}</button>`;
     } else if (room.status === 'in_progress') {
       statusPill = `<span class="status-pill status-in_progress">🟢 Đang diễn ra</span>`;
-      actionBtn = `<button class="btn btn-secondary" onclick="joinRoom('${code}')">⚡ Vào Phòng Thi</button>`;
+      if (!isTeacher && room.my_submitted) {
+        actionBtn = `<button class="btn btn-secondary" onclick="viewMySubmittedRoomResult('${code}')">📊 Đã Nộp — Xem Kết Quả</button>`;
+      } else {
+        actionBtn = `<button class="btn btn-secondary" onclick="joinRoom('${code}')">⚡ Vào Phòng Thi</button>`;
+      }
     } else {
       statusPill = `<span class="status-pill status-finished">🔴 Đã kết thúc</span>`;
       actionBtn = `<button class="btn btn-secondary" onclick="viewFinishedRoomResults('${code}')">🏆 Xem Kết Quả &amp; Xếp Hạng</button>`;

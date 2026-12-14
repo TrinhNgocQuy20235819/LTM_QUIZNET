@@ -105,6 +105,16 @@ class WebSocketClient {
         window.showToast(`⚠️ Cảnh báo gian lận: ${msg.username || 'Sinh viên'} vừa chuyển tab!`, 'warning');
       }
     });
+
+    WSBridge.on('SCORES_PUBLISHED', (msg) => {
+      if (this.callbacks.onScoresPublished) this.callbacks.onScoresPublished(msg);
+      if (window.onRoomPublishedEvent) window.onRoomPublishedEvent('scores', msg);
+    });
+
+    WSBridge.on('DETAILS_PUBLISHED', (msg) => {
+      if (this.callbacks.onDetailsPublished) this.callbacks.onDetailsPublished(msg);
+      if (window.onRoomPublishedEvent) window.onRoomPublishedEvent('details', msg);
+    });
   }
 
   // Tham gia phòng thi bằng giao thức JOIN_ROOM|{"room_id": ...}
@@ -163,7 +173,7 @@ class WebSocketClient {
     try {
       const res = await WSBridge.request(
         'SUBMIT_EXAM',
-        { room_id: Number(this.currentRoomCode) },
+        { room_id: Number(this.currentRoomCode), answers: answersMap || {} },
         ['SUBMIT_EXAM_OK'],
         ['SUBMIT_ERR']
       );
@@ -226,3 +236,4 @@ class WebSocketClient {
 
 // Khởi tạo instance toàn cục
 const wsClient = new WebSocketClient();
+window.wsClient = wsClient;

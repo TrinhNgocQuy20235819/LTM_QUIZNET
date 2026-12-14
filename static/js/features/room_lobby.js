@@ -54,6 +54,11 @@ function initRoomLobby() {
   document.getElementById('btn-refresh-monitor')?.addEventListener('click', () => {
     if (wsClient.currentRoomCode) loadHostRoomMonitor(wsClient.currentRoomCode);
   });
+
+  document.getElementById('btn-my-res-back-rooms')?.addEventListener('click', () => {
+    wsClient.disconnectRoom();
+    switchTab('rooms');
+  });
 }
 
 window.joinRoom = function(roomCode) {
@@ -117,8 +122,7 @@ window.joinRoom = function(roomCode) {
     },
 
     onPersonalResult: (msg) => {
-      window.showToast(`Bạn trả lời đúng ${msg.correct_count}/${msg.total_questions} câu! (Điểm: ${msg.score})`, 'success');
-      examEngine.lastResultDetails = msg.details;
+      renderMyExamResultScreen(msg);
     },
 
     onExamFinished: (msg) => {
@@ -406,5 +410,68 @@ window.viewFinishedRoomResults = async function(roomCode) {
     renderExamFinishedScreen(roomCode, res.leaderboard || res.results || [], null);
   } catch (err) {
     alert(err.message);
+  }
+};
+
+function renderMyExamResultScreen(res) {
+  window.appState.lastMyRoomResult = res;
+
+  document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
+  const view = document.getElementById('view-my-exam-result');
+  if (view) view.classList.add('active');
+
+  document.getElementById('my-res-room-name').textContent = res.room_name || `Phòng ${res.room_id}`;
+  document.getElementById('my-res-room-code').textContent = `#${res.room_id}`;
+  document.getElementById('my-res-total-q').textContent = `${res.total_questions || 0} câu`;
+  document.getElementById('my-res-answered').textContent = `${res.answered_count ?? 0} câu`;
+  document.getElementById('my-res-unanswered').textContent = `${res.unanswered_count ?? 0} câu`;
+  const dur = Number(res.duration_seconds || 0);
+  document.getElementById('my-res-duration').textContent = `${Math.floor(dur / 60)}p ${dur % 60}s`;
+
+  const scoreLocked = document.getElementById('my-res-score-locked');
+  const scoreUnlocked = document.getElementById('my-res-score-unlocked');
+  if (res.scores_published) {
+    if (scoreLocked) scoreLocked.style.display = 'none';
+    if (scoreUnlocked) scoreUnlocked.style.display = 'block';
+    document.getElementById('my-res-score-val').textContent = Number(res.score || 0).toFixed(1);
+    document.getElementById('my-res-score-breakdown').textContent =
+      `Đúng: ${res.correct_count || 0} câu • Sai: ${res.wrong_count || 0} câu • Chưa làm: ${res.unanswered_count || 0} câu`;
+  } else {
+    if (scoreLocked) scoreLocked.style.display = 'block';
+    if (scoreUnlocked) scoreUnlocked.style.display = 'none';
+  }
+
+  const detLocked = document.getElementById('my-res-details-locked');
+  const detBtn = document.getElementById('btn-my-res-view-details');
+  if (res.details_published && Array.isArray(res.details)) {
+    if (detLocked) detLocked.style.display = 'none';
+    if (detBtn) {
+      detBtn.style.display = 'inline-flex';
+      detBtn.onclick = () => showExamDetailsModal(`Chi tiết bài làm - ${res.room_name || ''}`, res.details);
+    }
+  } else {
+    if (detLocked) detLocked.style.display = 'block';
+    if (detBtn) detBtn.style.display = 'none';
+  }
+}
+
+window.viewMySubmittedRoomResult = async function(roomId) {
+  try {
+    const res = await API.getMyRoomResult(roomId);
+    renderMyExamResultScreen(res);
+  } catch (err) {
+    alert(err.message);
+  }
+};
+
+window.onRoomPublishedEvent = async function(type, msg) {
+  const cur = window.appState.lastMyRoomResult;
+  const view = document.getElementById('view-my-exam-result');
+  if (view && view.classList.contains('active') && cur && Number(cur.room_id) === Number(msg.room_id)) {
+    window.showToast(
+      type === 'scores' ? '📢 Giảng viên vừa công bố điểm thi!' : '📄 Giảng viên vừa công bố chi tiết bài làm!',
+      'success'
+    );
+    await window.viewMySubmittedRoomResult(msg.room_id);
   }
 };

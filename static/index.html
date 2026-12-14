@@ -316,6 +316,67 @@
     </section>
 
     <!-- MÀN HÌNH BẢNG XẾP HẠNG & KẾT QUẢ THI PHÒNG (LEADERBOARD) -->
+    <!-- MÀN HÌNH KẾT QUẢ BÀI THI CÁ NHÂN (HỖ TRỢ 2 LỚP CÔNG BỐ) -->
+    <section class="tab-pane" id="view-my-exam-result">
+      <div class="room-lobby-wrapper" style="max-width: 760px;">
+        <div style="text-align: center; margin-bottom: 1.5rem;">
+          <div style="font-size: 2.5rem; margin-bottom: 0.4rem;">✅</div>
+          <h2 id="my-res-room-name" style="font-size: 1.7rem; font-weight: 800; color: var(--text-primary);">Kết Quả Bài Thi</h2>
+          <p style="color: var(--text-muted); margin-top: 0.25rem;">
+            Mã phòng: <strong id="my-res-room-code" style="color: var(--primary);">--</strong> • Trạng thái: <strong style="color: #10b981;">Đã nộp bài</strong>
+          </p>
+        </div>
+
+        <!-- Thông tin cơ bản (Luôn hiển thị) -->
+        <div class="room-meta-grid" style="margin-bottom: 1.25rem;">
+          <div class="meta-item">
+            <span class="meta-label">Tổng số câu</span>
+            <span class="meta-value" id="my-res-total-q">-- câu</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Đã trả lời</span>
+            <span class="meta-value" id="my-res-answered">-- câu</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Chưa làm</span>
+            <span class="meta-value" id="my-res-unanswered">-- câu</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Thời gian làm bài</span>
+            <span class="meta-value" id="my-res-duration">--</span>
+          </div>
+        </div>
+
+        <!-- Khối Điểm thi (Chỉ mở khi Giảng viên công bố điểm) -->
+        <div id="my-res-score-box" style="padding: 1.15rem; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--bg-tertiary); text-align: center; margin-bottom: 1rem;">
+          <div id="my-res-score-locked" style="color: #f59e0b; font-weight: 600;">
+            🔒 Chờ Giảng viên công bố điểm thi...
+          </div>
+          <div id="my-res-score-unlocked" style="display: none;">
+            <div style="font-size: 0.85rem; color: var(--text-muted); text-transform: uppercase;">Điểm Số Chính Thức</div>
+            <div id="my-res-score-val" style="font-size: 2.5rem; font-weight: 800; color: #10b981; margin: 0.2rem 0;">0.0</div>
+            <div id="my-res-score-breakdown" style="font-size: 0.9rem; color: var(--text-primary);">--</div>
+          </div>
+        </div>
+
+        <!-- Khối Chi tiết bài làm (Chỉ mở khi Giảng viên công bố bài thi) -->
+        <div id="my-res-details-box" style="padding: 1rem 1.25rem; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--bg-tertiary); text-align: center; margin-bottom: 1.5rem;">
+          <div id="my-res-details-locked" style="color: var(--text-muted); font-size: 0.9rem;">
+            🔒 Chờ Giảng viên công bố chi tiết bài làm &amp; đáp án...
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-my-res-view-details" style="display: none;">
+            🔍 Xem Chi Tiết Bài Làm &amp; Đáp Án
+          </button>
+        </div>
+
+        <div style="text-align: center;">
+          <button type="button" class="btn btn-secondary" id="btn-my-res-back-rooms">
+            🏠 Quay Về Danh Sách Phòng
+          </button>
+        </div>
+      </div>
+    </section>
+
     <section class="tab-pane" id="view-room-results">
       <div class="results-wrapper">
         <div style="text-align: center; margin-bottom: 2rem;">

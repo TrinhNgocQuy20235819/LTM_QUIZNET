@@ -148,11 +148,97 @@ window.viewPracticeRoomResult = async function(roomId) {
   }
 };
 
+async function loadPracticeQuestions() {
+  const diff = document.getElementById('pr-q-filter-diff')?.value || 'all';
+  const cat = document.getElementById('pr-q-filter-cat')?.value || 'all';
+  const search = document.getElementById('input-search-practice-q')?.value || '';
+
+  try {
+    const res = await API.getQuestions(diff, cat, search);
+    const list = (res.questions || []).filter((q) => !q.purpose || q.purpose === 'practice');
+    renderPracticeQuestionsList(list);
+  } catch (err) {
+    window.showToast('Lỗi tải câu hỏi luyện tập: ' + err.message, 'error');
+  }
+}
+
+function renderPracticeQuestionsList(questions) {
+  const listContainer = document.getElementById('practice-questions-list');
+  const countEl = document.getElementById('pr-q-total-count');
+  if (countEl) countEl.textContent = `${questions.length} câu hỏi`;
+  if (!listContainer) return;
+
+  if (!questions || questions.length === 0) {
+    listContainer.innerHTML = `
+      <div class="empty-state" style="padding:3rem; text-align:center; color:var(--text-muted);">
+        <p style="font-size:1rem; margin-bottom:0.5rem;">Chưa có câu hỏi luyện tập nào.</p>
+        <p style="font-size:0.85rem;">Bấm <strong>"+ Thêm câu hỏi"</strong> để tự tạo câu hỏi trắc nghiệm ôn tập của riêng bạn.</p>
+      </div>`;
+    return;
+  }
+
+  const diffLabels = { easy: 'Dễ', medium: 'Trung bình', hard: 'Khó' };
+  listContainer.innerHTML = questions.map((q, idx) => {
+    const diffText = diffLabels[q.difficulty] || 'Trung bình';
+    const opts = [
+      { key: 'A', text: q.option_a },
+      { key: 'B', text: q.option_b },
+      { key: 'C', text: q.option_c },
+      { key: 'D', text: q.option_d }
+    ];
+
+    const optsHtml = opts.map((o) => {
+      const isCorrect = q.correct_answer === o.key;
+      return `
+        <div style="padding:0.55rem 0.75rem; border-radius:8px; border:1px solid ${isCorrect ? 'var(--emerald)' : 'var(--border)'}; background:${isCorrect ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.02)'}; color:${isCorrect ? 'var(--emerald)' : 'var(--text-primary)'}; font-size:0.9rem;">
+          <strong>${o.key}.</strong> ${escapeHtml(o.text || '')} ${isCorrect ? '✅' : ''}
+        </div>`;
+    }).join('');
+
+    const explainHtml = q.explanation
+      ? `<div style="margin-top:0.75rem; padding:0.6rem 0.85rem; border-left:3px solid var(--indigo); background:rgba(99,102,241,0.08); border-radius:0 6px 6px 0; font-size:0.85rem; color:var(--text-muted);">
+           💡 <strong>Giải thích:</strong> ${escapeHtml(q.explanation)}
+         </div>`
+      : '';
+
+    return `
+      <div class="question-card-main" style="margin-bottom:1.25rem; padding:1.25rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; gap:0.5rem;">
+          <div style="display:flex; align-items:center; gap:0.5rem;">
+            <span class="question-badge-num">#${idx + 1}</span>
+            <span class="diff-badge diff-${escapeHtml(q.difficulty || 'medium')}">${diffText}</span>
+            <span style="font-size:0.8rem; color:var(--text-dim);">${escapeHtml(q.category || 'Chung')}</span>
+          </div>
+          <span style="font-size:0.8rem; color:var(--text-muted); font-family:var(--font-mono);">ID: ${q.id}</span>
+        </div>
+
+        <div style="font-size:1.02rem; font-weight:600; color:var(--text-primary); margin-bottom:0.9rem;">
+          ${escapeHtml(q.content || '')}
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.5rem;">
+          ${optsHtml}
+        </div>
+        ${explainHtml}
+      </div>`;
+  }).join('');
+}
+
 function initPracticeTab() {
   refreshCategorySelects();
 
   document.getElementById('btn-pr-tab-rooms')?.addEventListener('click', () => switchPracticeSubTab('rooms'));
   document.getElementById('btn-pr-tab-questions')?.addEventListener('click', () => switchPracticeSubTab('questions'));
+
+  document.getElementById('pr-q-filter-diff')?.addEventListener('change', loadPracticeQuestions);
+  document.getElementById('pr-q-filter-cat')?.addEventListener('change', loadPracticeQuestions);
+  document.getElementById('input-search-practice-q')?.addEventListener('input', debounce(loadPracticeQuestions, 300));
+
+  document.getElementById('btn-open-add-practice-q')?.addEventListener('click', () => {
+    window.appState.addQuestionPurpose = 'practice';
+    refreshCategorySelects();
+    document.getElementById('modal-add-question')?.classList.add('active');
+  });
 
   document.querySelectorAll('.pr-filter-pill').forEach((btn) => {
     btn.addEventListener('click', () => {

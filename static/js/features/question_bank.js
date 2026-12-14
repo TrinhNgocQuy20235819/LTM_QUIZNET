@@ -7,9 +7,11 @@ function refreshCategorySelects() {
     if (!res.categories) return;
     const opts = res.categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
     const practiceSelect = document.getElementById('practice-category-select');
+    const prQFilterCat = document.getElementById('pr-q-filter-cat');
     const filterCat = document.getElementById('filter-bank-cat');
     const modalCat = document.getElementById('new-q-category');
     if (practiceSelect) practiceSelect.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
+    if (prQFilterCat) prQFilterCat.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
     if (filterCat) filterCat.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
     if (modalCat && opts.length > 0) modalCat.innerHTML = opts;
   });
@@ -25,11 +27,13 @@ function initQuestionBankTab() {
       window.showToast('Chỉ Giảng viên mới có quyền thêm câu hỏi!', 'error');
       return;
     }
+    window.appState.addQuestionPurpose = 'exam';
     document.getElementById('modal-add-question')?.classList.add('active');
   });
 
   document.getElementById('form-add-question')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const purpose = window.appState.addQuestionPurpose || (window.appState.role === 'teacher' ? 'exam' : 'practice');
     const data = {
       content: document.getElementById('new-q-content').value.trim(),
       option_a: document.getElementById('new-q-opt-a').value.trim(),
@@ -39,15 +43,26 @@ function initQuestionBankTab() {
       correct_answer: document.getElementById('new-q-correct').value,
       difficulty: document.getElementById('new-q-diff').value,
       category: document.getElementById('new-q-category').value,
-      explanation: document.getElementById('new-q-explain').value.trim()
+      explanation: document.getElementById('new-q-explain').value.trim(),
+      purpose
     };
 
     try {
       await API.addQuestion(data);
       document.getElementById('modal-add-question')?.classList.remove('active');
-      window.showToast('Đã thêm câu hỏi mới vào ngân hàng đề!', 'success');
+      document.getElementById('form-add-question')?.reset();
+      window.showToast(
+        purpose === 'practice'
+          ? 'Đã thêm câu hỏi luyện tập mới!'
+          : 'Đã thêm câu hỏi mới vào ngân hàng đề!',
+        'success'
+      );
       refreshCategorySelects();
-      loadQuestionsBank();
+      if (window.appState.activeTab === 'practice' && typeof loadPracticeQuestions === 'function') {
+        loadPracticeQuestions();
+      } else {
+        loadQuestionsBank();
+      }
     } catch (err) {
       window.showToast('Lỗi thêm câu hỏi: ' + err.message, 'error');
     }

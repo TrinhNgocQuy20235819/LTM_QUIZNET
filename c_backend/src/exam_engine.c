@@ -435,36 +435,113 @@ void handle_get_room_results(sqlite3 *db, ClientSession *client, const char *pay
     int room_id = j_rid->valueint;
     cJSON_Delete(root);
 
+    cJSON *res = cJSON_CreateObject();
+    cJSON_AddNumberToObject(res, "room_id", room_id);
+
+    // 1. Lấy thông tin phòng thi & sĩ số whitelist
+    int whitelist_total = 0;
+    const char *room_sql =
+        "SELECT r.room_name, r.duration_minutes, (r.easy_count + r.medium_count + r.hard_count), "
+        "       r.status, IFNULL(r.started_at, ''), IFNULL(r.ended_at, ''), IFNULL(r.allowed_users_json, '[]') "
+        "FROM rooms r WHERE r.id = ?;";
+    sqlite3_stmt *r_stmt = NULL;
+    if (sqlite3_prepare_v2(db, room_sql, -1, &r_stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_int(r_stmt, 1, room_id);
+        if (sqlite3_step(r_stmt) == SQLITE_ROW) {
+            cJSON *room_obj = cJSON_CreateObject();
+            cJSON_AddStringToObject(room_obj, "room_name", (const char *)sqlite3_column_text(r_stmt, 0));
+            cJSON_AddNumberToObject(room_obj, "duration_minutes", sqlite3_column_int(r_stmt, 1));
+            cJSON_AddNumberToObject(room_obj, "question_count", sqlite3_column_int(r_stmt, 2));
+            cJSON_AddStringToObject(room_obj, "status", (const char *)sqlite3_column_text(r_stmt, 3));
+            cJSON_AddStringToObject(room_obj, "started_at", (const char *)sqlite3_column_text(r_stmt, 4));
+            cJSON_AddStringToObject(room_obj, "ended_at", (const char *)sqlite3_column_text(r_stmt, 5));
+
+            const char *wl_json = (const char *)sqlite3_column_text(r_stmt, 6);
+            cJSON *wl_arr = wl_json ? cJSON_Parse(wl_json) : NULL;
+            if (cJSON_IsArray(wl_arr)) {
+                whitelist_total = cJSON_GetArraySize(wl_arr);
+            }
+            if (wl_arr) cJSON_Delete(wl_arr);
+
+            cJSON_AddItemToObject(res, "room", room_obj);
+        }
+        sqlite3_finalize(r_stmt);
+    }
+
+    // 2. Lấy bảng xếp hạng + tính thống kê
     const char *sql =
-        "SELECT u.username, p.score, p.correct_count, p.wrong_count, p.unanswered_count, p.total_questions, p.duration_seconds "
+        "SELECT u.id, u.username, IFNULL(s.full_name, u.username), IFNULL(s.student_code, ''), "
+        "       p.score, p.correct_count, p.wrong_count, p.unanswered_count, p.total_questions, "
+        "       p.duration_seconds, p.is_submitted "
         "FROM participants p "
         "JOIN users u ON p.user_id = u.id "
+        "LEFT JOIN students s ON u.id = s.user_id "
         "WHERE p.room_id = ? AND p.is_submitted = 1 "
         "ORDER BY p.score DESC, p.duration_seconds ASC;";
 
     sqlite3_stmt *stmt = NULL;
     cJSON *arr = cJSON_CreateArray();
     int rank = 1;
+    int submitted_count = 0;
+    double sum_score = 0.0, max_score = 0.0, min_score = 10.0;
+    int pass_count = 0;
+    int dist_excellent = 0, dist_good = 0, dist_average = 0, dist_weak = 0;
+
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
         sqlite3_bind_int(stmt, 1, room_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
+            double score = sqlite3_column_double(stmt, 4);
+            if (submitted_count == 0 || score > max_score) max_score = score;
+            if (submitted_count == 0 || score < min_score) min_score = score;
+            sum_score += score;
+            submitted_count++;
+
+            if (score >= 5.0) pass_count++;
+            if (score >= 8.5) dist_excellent++;
+            else if (score >= 7.0) dist_good++;
+            else if (score >= 5.0) dist_average++;
+            else dist_weak++;
+
             cJSON *e = cJSON_CreateObject();
             cJSON_AddNumberToObject(e, "rank", rank++);
-            cJSON_AddStringToObject(e, "username", (const char *)sqlite3_column_text(stmt, 0));
-            cJSON_AddNumberToObject(e, "score", sqlite3_column_double(stmt, 1));
-            cJSON_AddNumberToObject(e, "correct_count", sqlite3_column_int(stmt, 2));
-            cJSON_AddNumberToObject(e, "wrong_count", sqlite3_column_int(stmt, 3));
-            cJSON_AddNumberToObject(e, "unanswered_count", sqlite3_column_int(stmt, 4));
-            cJSON_AddNumberToObject(e, "total_questions", sqlite3_column_int(stmt, 5));
-            cJSON_AddNumberToObject(e, "duration_seconds", sqlite3_column_int(stmt, 6));
+            cJSON_AddNumberToObject(e, "user_id", sqlite3_column_int(stmt, 0));
+            cJSON_AddStringToObject(e, "username", (const char *)sqlite3_column_text(stmt, 1));
+            cJSON_AddStringToObject(e, "full_name", (const char *)sqlite3_column_text(stmt, 2));
+            cJSON_AddStringToObject(e, "student_code", (const char *)sqlite3_column_text(stmt, 3));
+            cJSON_AddNumberToObject(e, "score", score);
+            cJSON_AddNumberToObject(e, "correct_count", sqlite3_column_int(stmt, 5));
+            cJSON_AddNumberToObject(e, "wrong_count", sqlite3_column_int(stmt, 6));
+            cJSON_AddNumberToObject(e, "unanswered_count", sqlite3_column_int(stmt, 7));
+            cJSON_AddNumberToObject(e, "total_questions", sqlite3_column_int(stmt, 8));
+            cJSON_AddNumberToObject(e, "duration_seconds", sqlite3_column_int(stmt, 9));
+            cJSON_AddNumberToObject(e, "is_submitted", sqlite3_column_int(stmt, 10));
             cJSON_AddItemToArray(arr, e);
         }
         sqlite3_finalize(stmt);
     }
 
-    cJSON *res = cJSON_CreateObject();
-    cJSON_AddNumberToObject(res, "room_id", room_id);
+    if (submitted_count == 0) {
+        min_score = 0.0;
+    }
+
+    cJSON *stats = cJSON_CreateObject();
+    cJSON_AddNumberToObject(stats, "total_whitelist", whitelist_total > submitted_count ? whitelist_total : submitted_count);
+    cJSON_AddNumberToObject(stats, "submitted_count", submitted_count);
+    cJSON_AddNumberToObject(stats, "avg_score", submitted_count > 0 ? (sum_score / submitted_count) : 0.0);
+    cJSON_AddNumberToObject(stats, "max_score", max_score);
+    cJSON_AddNumberToObject(stats, "min_score", min_score);
+    cJSON_AddNumberToObject(stats, "pass_count", pass_count);
+
+    cJSON *dist = cJSON_CreateObject();
+    cJSON_AddNumberToObject(dist, "excellent", dist_excellent);
+    cJSON_AddNumberToObject(dist, "good", dist_good);
+    cJSON_AddNumberToObject(dist, "average", dist_average);
+    cJSON_AddNumberToObject(dist, "weak", dist_weak);
+    cJSON_AddItemToObject(stats, "distribution", dist);
+
+    cJSON_AddItemToObject(res, "stats", stats);
     cJSON_AddItemToObject(res, "leaderboard", arr);
+
     char *out = cJSON_PrintUnformatted(res);
     send_line(client->sock_fd, "ROOM_RESULTS_OK", out);
     free(out);

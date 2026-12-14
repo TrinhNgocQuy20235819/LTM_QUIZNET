@@ -459,21 +459,96 @@ window.viewStudentExamDetail = async function(roomId, userId, studentName) {
   }
 };
 
-function renderExamFinishedScreen(roomCode, leaderboard, personalResult = null) {
+function formatDurationShort(totalSeconds) {
+  const sec = Math.max(0, Number(totalSeconds) || 0);
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? `${m}p ${s}s` : `${s}s`;
+}
+
+function renderRoomStatsSummary(roomInfo, stats, leaderboard) {
+  const statusMap = {
+    waiting: 'Đang chờ',
+    active: 'Đang diễn ra',
+    finished: 'Đã kết thúc',
+    closed: 'Đã đóng'
+  };
+
+  const nameEl = document.getElementById('res-room-name');
+  const durEl = document.getElementById('res-room-duration');
+  const qEl = document.getElementById('res-room-questions');
+  const stEl = document.getElementById('res-room-status');
+
+  if (nameEl) nameEl.textContent = roomInfo?.room_name || '--';
+  if (durEl) durEl.textContent = roomInfo?.duration_minutes ? `${roomInfo.duration_minutes} phút` : '--';
+  if (qEl) qEl.textContent = roomInfo?.question_count != null ? `${roomInfo.question_count} câu` : '--';
+  if (stEl) stEl.textContent = statusMap[roomInfo?.status] || roomInfo?.status || '--';
+
+  const submittedCount = stats?.submitted_count ?? leaderboard.length;
+  const totalWhitelist = stats?.total_whitelist ?? submittedCount;
+  const avgScore = Number(stats?.avg_score ?? 0);
+  const maxScore = Number(stats?.max_score ?? 0);
+  const minScore = Number(stats?.min_score ?? 0);
+  const passCount = stats?.pass_count ?? leaderboard.filter((i) => Number(i.score) >= 5).length;
+  const passRate = submittedCount > 0 ? Math.round((passCount / submittedCount) * 100) : 0;
+
+  const ratioEl = document.getElementById('stat-submitted-ratio');
+  const avgEl = document.getElementById('stat-avg-score');
+  const minmaxEl = document.getElementById('stat-minmax-score');
+  const passEl = document.getElementById('stat-pass-rate');
+
+  if (ratioEl) ratioEl.textContent = `${submittedCount} / ${totalWhitelist}`;
+  if (avgEl) avgEl.textContent = avgScore.toFixed(1);
+  if (minmaxEl) minmaxEl.textContent = `${maxScore.toFixed(1)} / ${minScore.toFixed(1)}`;
+  if (passEl) passEl.textContent = `${passRate}% (${passCount}/${submittedCount})`;
+
+  const distContainer = document.getElementById('res-dist-bars');
+  if (distContainer) {
+    const dist = stats?.distribution || { excellent: 0, good: 0, average: 0, weak: 0 };
+    const buckets = [
+      { label: 'Xuất sắc (8.5 – 10)', count: dist.excellent || 0, color: '#10b981' },
+      { label: 'Khá (7.0 – 8.4)', count: dist.good || 0, color: '#3b82f6' },
+      { label: 'Trung bình (5.0 – 6.9)', count: dist.average || 0, color: '#f59e0b' },
+      { label: 'Dưới TB (< 5.0)', count: dist.weak || 0, color: '#ef4444' }
+    ];
+
+    distContainer.innerHTML = buckets.map((b) => {
+      const pct = submittedCount > 0 ? Math.round((b.count / submittedCount) * 100) : 0;
+      return `
+        <div>
+          <div style="display:flex; justify-content:space-between; font-size:0.83rem; margin-bottom:0.35rem; color:var(--text-primary);">
+            <span>${b.label}</span>
+            <strong>${b.count} (${pct}%)</strong>
+          </div>
+          <div style="height:8px; border-radius:999px; background:rgba(148,163,184,0.2); overflow:hidden;">
+            <div style="width:${pct}%; height:100%; background:${b.color}; border-radius:999px; transition:width 0.3s ease;"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+}
+
+function renderExamFinishedScreen(roomCode, leaderboard, personalResult = null, roomPayload = null) {
   document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
   const resView = document.getElementById('view-room-results');
   if (resView) resView.classList.add('active');
 
   document.getElementById('res-room-code').textContent = roomCode;
+  renderRoomStatsSummary(roomPayload?.room || null, roomPayload?.stats || null, leaderboard);
 
   renderPodiumUser('podium-top1', leaderboard[0] || null);
   renderPodiumUser('podium-top2', leaderboard[1] || null);
   renderPodiumUser('podium-top3', leaderboard[2] || null);
 
+  const isStaff = window.appState.role === 'teacher' || window.appState.role === 'admin';
+  const thActions = document.getElementById('th-leaderboard-actions');
+  if (thActions) thActions.style.display = isStaff ? '' : 'none';
+
   const tableBody = document.getElementById('leaderboard-table-body');
   if (tableBody) {
     if (leaderboard.length === 0) {
-      tableBody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:2rem; color:var(--text-muted);">Chưa có sinh viên nào nộp bài trong phòng thi này.</td></tr>`;
+      tableBody.innerHTML = `<tr><td colspan="${isStaff ? 7 : 6}" style="text-align:center; padding:2rem; color:var(--text-muted);">Chưa có sinh viên nào nộp bài trong phòng thi này.</td></tr>`;
     } else {
       tableBody.innerHTML = leaderboard.map(item => {
         let rankBadge = `<span class="rank-badge">${item.rank}</span>`;
@@ -481,24 +556,46 @@ function renderExamFinishedScreen(roomCode, leaderboard, personalResult = null) 
         else if (item.rank === 2) rankBadge = `<span class="rank-badge rank-2">🥈</span>`;
         else if (item.rank === 3) rankBadge = `<span class="rank-badge rank-3">🥉</span>`;
 
-        const isMe = (item.user_name === window.appState.userName);
+        const username = item.username || item.user_name || '';
+        const displayName = item.full_name || username || 'Thí sinh';
+        const isMe = username && username === window.appState.userName;
+        const durationSec = item.duration_seconds ?? item.time_taken_seconds ?? 0;
+        const submitted = item.is_submitted === 1 || item.is_submitted === true;
+        const scoreVal = Number(item.score || 0);
+        const scoreColor = scoreVal >= 8 ? '#10b981' : (scoreVal >= 5 ? '#f59e0b' : '#ef4444');
+
+        const actionTd = isStaff
+          ? `<td>${item.user_id
+              ? `<button type="button" class="btn btn-sm btn-secondary" onclick="viewStudentExamDetail(${roomCode}, ${item.user_id}, '${escapeHtml(displayName).replace(/'/g, "\\'")}')">👁️ Chi tiết</button>`
+              : '<span style="color:var(--text-muted); font-size:0.8rem;">--</span>'
+            }</td>`
+          : '';
 
         return `
-          <tr style="${isMe ? 'background: rgba(99,102,241,0.15);' : ''}">
+          <tr style="${isMe ? 'background: rgba(99,102,241,0.12);' : ''}">
             <td>${rankBadge}</td>
             <td>
-              <strong style="color: ${isMe ? '#a5b4fc' : '#fff'};">
-                ${escapeHtml(item.user_name)} ${isMe ? '(Bạn)' : ''}
-              </strong>
+              <div style="font-weight:700; color:${isMe ? 'var(--primary)' : 'var(--text-primary)'};">
+                ${escapeHtml(displayName)} ${isMe ? '(Bạn)' : ''}
+              </div>
+              <div style="font-size:0.78rem; color:var(--text-muted);">
+                @${escapeHtml(username)}${item.student_code ? ` • ${escapeHtml(item.student_code)}` : ''}
+              </div>
             </td>
-            <td><strong style="color: #34d399; font-size: 1.05rem;">${Number(item.score).toFixed(1)}</strong></td>
-            <td>${item.correct_count} / ${item.total_questions}</td>
-            <td>${item.time_taken_seconds}s</td>
+            <td><strong style="color:${scoreColor}; font-size:1.05rem;">${scoreVal.toFixed(1)}</strong></td>
             <td>
-              <span style="color: ${item.is_submitted ? '#34d399' : '#f87171'}">
-                ${item.is_submitted ? 'Đã nộp bài' : 'Hết giờ tự thu'}
+              <span style="color:#10b981; font-weight:600;">${item.correct_count || 0}</span> /
+              <span style="color:#ef4444;">${item.wrong_count || 0}</span> /
+              <span style="color:var(--text-muted);">${item.unanswered_count || 0}</span>
+              <span style="font-size:0.78rem; color:var(--text-muted);">(${item.total_questions || 0} câu)</span>
+            </td>
+            <td>${formatDurationShort(durationSec)}</td>
+            <td>
+              <span style="color:${submitted ? '#10b981' : '#f87171'}; font-weight:600;">
+                ${submitted ? 'Đã nộp bài' : 'Chưa nộp'}
               </span>
             </td>
+            ${actionTd}
           </tr>
         `;
       }).join('');
@@ -525,17 +622,19 @@ function renderPodiumUser(elementId, userData) {
     container.innerHTML = `<span style="color:var(--text-dim); font-size:0.8rem;">Trống</span>`;
     return;
   }
+  const name = userData.full_name || userData.username || userData.user_name || 'Thí sinh';
+  const durationSec = userData.duration_seconds ?? userData.time_taken_seconds ?? 0;
   container.innerHTML = `
-    <div style="font-weight:700; color:#fff; font-size:0.95rem;">${escapeHtml(userData.user_name)}</div>
-    <div style="font-size:0.82rem; color:#34d399; font-weight:700;">${Number(userData.score).toFixed(1)} điểm</div>
-    <div style="font-size:0.75rem; color:var(--text-muted);">${userData.correct_count}/${userData.total_questions} câu</div>
+    <div style="font-weight:700; color:var(--text-primary); font-size:0.95rem;">${escapeHtml(name)}</div>
+    <div style="font-size:0.82rem; color:#10b981; font-weight:700;">${Number(userData.score || 0).toFixed(1)} điểm</div>
+    <div style="font-size:0.75rem; color:var(--text-muted);">${userData.correct_count || 0}/${userData.total_questions || 0} câu • ${formatDurationShort(durationSec)}</div>
   `;
 }
 
 window.viewFinishedRoomResults = async function(roomCode) {
   try {
     const res = await API.getRoomResults(roomCode);
-    renderExamFinishedScreen(roomCode, res.leaderboard || res.results || [], null);
+    renderExamFinishedScreen(roomCode, res.leaderboard || res.results || [], null, res);
   } catch (err) {
     window.showToast(err.message, 'error');
   }

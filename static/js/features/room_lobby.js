@@ -83,6 +83,34 @@ function initRoomLobby() {
     wsClient.disconnectRoom();
     switchTab('rooms');
   });
+
+  document.getElementById('btn-host-end-exam-lobby')?.addEventListener('click', async () => {
+    const rid = wsClient.currentRoomCode;
+    if (!rid) return;
+    if (!confirm('Kết thúc kỳ thi ngay bây giờ? Tất cả thí sinh chưa nộp sẽ được tự động thu và chấm bài.')) return;
+    try {
+      await API.endExam(rid);
+      window.showToast('Đã kết thúc kỳ thi! Bây giờ bạn có thể Công bố kết quả.', 'success');
+      renderLobbyWaitingRoom(rid, { ...window.appState.currentRoomInfo, status: 'finished' });
+      loadHostRoomMonitor(rid);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  document.getElementById('btn-host-close-room')?.addEventListener('click', async () => {
+    const rid = wsClient.currentRoomCode;
+    if (!rid) return;
+    if (!confirm('Đóng hẳn phòng thi này? Sau khi đóng, sinh viên sẽ không thể vào phòng này nữa.')) return;
+    try {
+      await API.closeRoom(rid);
+      window.showToast('Đã đóng phòng thi!', 'success');
+      wsClient.disconnectRoom();
+      switchTab('rooms');
+    } catch (err) {
+      alert(err.message);
+    }
+  });
 }
 
 window.joinRoom = function(roomCode) {
@@ -150,7 +178,13 @@ window.joinRoom = function(roomCode) {
     },
 
     onExamFinished: (msg) => {
-      renderExamFinishedScreen(msg.room_code, msg.leaderboard || [], msg.personal_result);
+      if (window.appState.isCurrentHost) {
+        window.showToast('Kỳ thi đã kết thúc! Bạn có thể Công bố kết quả cho thí sinh.', 'info');
+        renderLobbyWaitingRoom(roomCode, { ...window.appState.currentRoomInfo, status: 'finished' });
+        loadHostRoomMonitor(roomCode);
+      } else {
+        renderExamFinishedScreen(msg.room_code, msg.leaderboard || [], msg.personal_result);
+      }
     },
 
     onError: (errMsg) => {
@@ -201,6 +235,9 @@ function renderLobbyWaitingRoom(roomCode, payload = {}) {
     } else if (status === 'finished') {
       statusEl.textContent = '🔴 Đã kết thúc';
       statusEl.style.color = '#ef4444';
+    } else if (status === 'closed') {
+      statusEl.textContent = '🔒 Phòng đã đóng';
+      statusEl.style.color = 'var(--text-muted)';
     } else {
       statusEl.textContent = '🟡 Đang chờ bắt đầu';
       statusEl.style.color = '#f59e0b';
@@ -214,7 +251,8 @@ function renderLobbyWaitingRoom(roomCode, payload = {}) {
 
   const hostActions = document.getElementById('lobby-host-actions');
   const btnHostStart = document.getElementById('btn-host-start-exam');
-  const hostRunningInfo = document.getElementById('lobby-host-running-info');
+  const btnHostEnd = document.getElementById('btn-host-end-exam-lobby');
+  const btnHostClose = document.getElementById('btn-host-close-room');
   const memberWaiting = document.getElementById('lobby-member-waiting');
   const studentBegin = document.getElementById('lobby-student-begin');
 
@@ -226,7 +264,8 @@ function renderLobbyWaitingRoom(roomCode, payload = {}) {
     if (memberWaiting) memberWaiting.style.display = 'none';
     if (studentBegin) studentBegin.style.display = 'none';
     if (btnHostStart) btnHostStart.style.display = (status === 'waiting') ? 'inline-flex' : 'none';
-    if (hostRunningInfo) hostRunningInfo.style.display = (status === 'in_progress') ? 'block' : 'none';
+    if (btnHostEnd) btnHostEnd.style.display = (status === 'in_progress') ? 'inline-flex' : 'none';
+    if (btnHostClose) btnHostClose.style.display = (status === 'finished') ? 'inline-flex' : 'none';
     if (waitWrap) waitWrap.style.display = 'none';
     if (hostPanel) hostPanel.style.display = 'block';
     loadHostRoomMonitor(roomCode);
@@ -300,7 +339,11 @@ function renderHostMonitorTable(roomCode, data) {
     detailsBadge.style.color = data.details_published ? '#10b981' : '#f59e0b';
   }
   if (btnPubModal) {
-    if (data.scores_published && data.details_published) {
+    if (data.status !== 'finished') {
+      btnPubModal.textContent = '📢 Công Bố Kết Quả';
+      btnPubModal.disabled = true;
+      btnPubModal.title = 'Chỉ được công bố sau khi kỳ thi đã kết thúc';
+    } else if (data.scores_published && data.details_published) {
       btnPubModal.textContent = '✅ Đã Công Bố Toàn Bộ';
       btnPubModal.disabled = true;
     } else if (data.scores_published) {

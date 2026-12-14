@@ -166,6 +166,22 @@ const API = {
     );
   },
 
+  async endExam(roomId) {
+    return await WSBridge.request(
+      'END_EXAM',
+      { room_id: Number(roomId) },
+      ['END_EXAM_OK']
+    );
+  },
+
+  async closeRoom(roomId) {
+    return await WSBridge.request(
+      'CLOSE_ROOM',
+      { room_id: Number(roomId) },
+      ['CLOSE_ROOM_OK']
+    );
+  },
+
   async getMyRoomResult(roomId, userId = null) {
     const payload = { room_id: Number(roomId) };
     if (userId !== null && userId !== undefined) payload.user_id = Number(userId);

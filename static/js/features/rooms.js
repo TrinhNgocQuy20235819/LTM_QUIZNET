@@ -228,11 +228,22 @@ function renderRoomsList(rooms) {
       if (!isTeacher && room.my_submitted) {
         actionBtn = `<button class="btn btn-secondary" onclick="viewMySubmittedRoomResult('${code}')">📊 Đã Nộp — Xem Kết Quả</button>`;
       } else {
-        actionBtn = `<button class="btn btn-secondary" onclick="joinRoom('${code}')">⚡ Vào Phòng Thi</button>`;
+        actionBtn = `<button class="btn btn-secondary" onclick="joinRoom('${code}')">${isTeacher ? '🎛️ Giám Sát Phòng Thi' : '⚡ Vào Phòng Thi'}</button>`;
+      }
+    } else if (room.status === 'finished') {
+      statusPill = `<span class="status-pill status-finished">🔴 Đã kết thúc</span>`;
+      if (isTeacher) {
+        actionBtn = `<button class="btn btn-primary" onclick="joinRoom('${code}')">🎛️ Quản Lý &amp; Công Bố</button>`;
+      } else if (room.my_submitted) {
+        actionBtn = `<button class="btn btn-secondary" onclick="viewMySubmittedRoomResult('${code}')">📊 Xem Kết Quả Của Tôi</button>`;
+      } else {
+        actionBtn = `<button class="btn btn-secondary" disabled>⏳ Kỳ Thi Đã Kết Thúc</button>`;
       }
     } else {
-      statusPill = `<span class="status-pill status-finished">🔴 Đã kết thúc</span>`;
-      actionBtn = `<button class="btn btn-secondary" onclick="viewFinishedRoomResults('${code}')">🏆 Xem Kết Quả &amp; Xếp Hạng</button>`;
+      statusPill = `<span class="status-pill" style="background:rgba(100,116,139,0.18); color:var(--text-muted);">🔒 Đã đóng</span>`;
+      actionBtn = isTeacher
+        ? `<button class="btn btn-secondary" onclick="viewFinishedRoomResults('${code}')">🏆 Xem Bảng Điểm</button>`
+        : `<button class="btn btn-secondary" disabled>🔒 Phòng Đã Đóng</button>`;
     }
 
     const totalQuestions = room.total_questions ?? room.num_questions ?? 0;

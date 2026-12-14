@@ -96,6 +96,7 @@
           <button class="filter-pill-btn" data-filter="waiting">🟡 Chưa bắt đầu</button>
           <button class="filter-pill-btn" data-filter="in_progress">🟢 Đang diễn ra</button>
           <button class="filter-pill-btn" data-filter="finished">🔴 Đã kết thúc</button>
+          <button class="filter-pill-btn" data-filter="closed">🔒 Đã đóng</button>
         </div>
 
         <div class="room-search-box">
@@ -186,11 +187,16 @@
 
           <!-- Khu vực của Giảng viên (Chủ phòng) -->
           <div id="lobby-host-actions" style="display: none;">
-            <button class="btn btn-success btn-lg" id="btn-host-start-exam">
-              <span>🚀</span> Mở Phòng &amp; Phát Đề Ngay (Giảng Viên)
-            </button>
-            <div id="lobby-host-running-info" style="display: none; color: #10b981; font-weight: 600;">
-              🟢 Phòng thi đã mở — Sinh viên đang bấm bắt đầu &amp; làm bài...
+            <div style="display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap;">
+              <button class="btn btn-success" id="btn-host-start-exam">
+                <span>🚀</span> Mở Phòng &amp; Phát Đề Ngay
+              </button>
+              <button class="btn btn-danger" id="btn-host-end-exam-lobby" style="display: none;">
+                <span>⏹️</span> Kết Thúc Kỳ Thi
+              </button>
+              <button class="btn btn-secondary" id="btn-host-close-room" style="display: none;">
+                <span>🔒</span> Đóng Phòng Hẳn
+              </button>
             </div>
           </div>
 

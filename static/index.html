@@ -662,8 +662,14 @@
         </div>
 
         <!-- Bộ lọc chọn sinh viên dành riêng cho Giảng viên -->
-        <div id="teacher-student-filter-wrap" style="display: none; align-items: center; gap: 0.75rem;">
-          <label for="teacher-student-select" style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">Xem thống kê của:</label>
+        <div id="teacher-student-filter-wrap" style="display: none; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+          <label for="teacher-type-filter" style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">Loại bài:</label>
+          <select class="form-control" id="teacher-type-filter" style="min-width: 150px; padding: 0.5rem 0.85rem;">
+            <option value="all">Tất cả loại bài</option>
+            <option value="exam">🏢 Thi phòng</option>
+            <option value="practice">⚡ Luyện tập</option>
+          </select>
+          <label for="teacher-student-select" style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">Sinh viên:</label>
           <select class="form-control" id="teacher-student-select" style="min-width: 240px; padding: 0.5rem 1rem;">
             <option value="all">👥 Tất cả sinh viên đã tham gia thi</option>
           </select>
@@ -705,8 +711,8 @@
       <!-- BẢNG TỔNG HỢP CÁC SINH VIÊN ĐÃ THAM GIA THI (CHỈ HIỂN THỊ CHO GIẢNG VIÊN) -->
       <div class="question-card-main" id="teacher-students-summary-card" style="display: none; margin-bottom: 2rem;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 1rem; flex-wrap:wrap; gap:0.5rem;">
-          <h3 style="font-size: 1.2rem; font-weight: 700; color: #fff;">
-            👨‍🎓 Bảng Thống Kê Năng Lực Các Sinh Viên Đã Tham Gia Thi (<span id="teacher-total-students-count" style="color:#34d399;">0</span> sinh viên)
+          <h3 style="font-size: 1.2rem; font-weight: 700; color: var(--text-primary);">
+            👨‍🎓 Bảng Thống Kê Năng Lực Các Sinh Viên Đã Tham Gia Thi (<span id="teacher-total-students-count" style="color:#10b981;">0</span> sinh viên)
           </h3>
           <span style="font-size:0.82rem; color:var(--text-dim);">Bấm vào từng sinh viên để lọc biểu đồ chi tiết của sinh viên đó</span>
         </div>
@@ -757,7 +763,7 @@
 
       <!-- Bảng lịch sử các bài thi -->
       <div class="question-card-main">
-        <h3 style="font-size: 1.2rem; font-weight: 700; color: #fff; margin-bottom: 1.25rem;" id="history-table-title">
+        <h3 style="font-size: 1.2rem; font-weight: 700; color: var(--text-primary); margin-bottom: 1.25rem;" id="history-table-title">
           📑 Lịch Sử Các Bài Thi Đã Thực Hiện
         </h3>
         <div class="table-responsive">

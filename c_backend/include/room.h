@@ -167,4 +167,10 @@ void handle_end_exam(sqlite3 *db, ClientSession *client, ClientSession all_clien
  */
 void handle_close_room(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
 
+/**
+ * Giảng viên chỉnh sửa thông tin phòng thi khi phòng đang ở trạng thái `waiting`.
+ * CMD: UPDATE_ROOM|{"room_id":1,"room_name":"Ten moi","duration_minutes":20,"started_at":"","ended_at":"","allowed_users":["sinhvien1"]}
+ */
+void handle_update_room(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
+
 #endif

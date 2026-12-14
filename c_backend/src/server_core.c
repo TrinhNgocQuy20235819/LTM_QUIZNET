@@ -107,6 +107,8 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_end_exam(g_db, client, g_clients, MAX_CLIENTS, payload);
     } else if (strcmp(cmd, "CLOSE_ROOM") == 0) {
         handle_close_room(g_db, client, g_clients, MAX_CLIENTS, payload);
+    } else if (strcmp(cmd, "UPDATE_ROOM") == 0) {
+        handle_update_room(g_db, client, g_clients, MAX_CLIENTS, payload);
     
     // ===== NHÓM LỆNH THÀNH VIÊN 3: EXAM ENGINE & ANALYTICS =====
     } else if (strcmp(cmd, "UPDATE_ANSWER") == 0) {

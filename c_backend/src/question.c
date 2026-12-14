@@ -15,29 +15,41 @@ void handle_get_questions(sqlite3 *db, ClientSession *client, const char *payloa
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
         return;
     }
-    
-    // Chỉ cho phép Giảng viên và Admin xem toàn bộ kho đề thi
-    if (strcmp(client->role, "teacher") != 0 && strcmp(client->role, "admin") != 0) {
-        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Sinh vien khong co quyen xem kho de thi!\"}");
+
+    int is_student = (strcmp(client->role, "student") == 0);
+    if (!is_student && strcmp(client->role, "teacher") != 0 && strcmp(client->role, "admin") != 0) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Khong co quyen truy cap kho cau hoi!\"}");
         return;
     }
 
     cJSON *root = cJSON_Parse(payload);
     const char *difficulty = "all";
     const char *category = "all";
+    const char *search = "";
 
     if (root) {
         cJSON *j_diff = cJSON_GetObjectItemCaseSensitive(root, "difficulty");
         cJSON *j_cat = cJSON_GetObjectItemCaseSensitive(root, "category");
+        cJSON *j_search = cJSON_GetObjectItemCaseSensitive(root, "search");
         if (cJSON_IsString(j_diff) && strlen(j_diff->valuestring) > 0) difficulty = j_diff->valuestring;
         if (cJSON_IsString(j_cat) && strlen(j_cat->valuestring) > 0) category = j_cat->valuestring;
+        if (cJSON_IsString(j_search) && strlen(j_search->valuestring) > 0) search = j_search->valuestring;
     }
 
-    const char *sql =
-        "SELECT id, content, option_a, option_b, option_c, option_d, difficulty, category "
-        "FROM questions "
-        "WHERE (? = 'all' OR difficulty = ?) AND (? = 'all' OR category = ?) AND is_active = 1 "
-        "ORDER BY id DESC LIMIT 100;";
+    // Sinh viên chỉ xem được câu hỏi luyện tập do chính mình tạo (tuyệt đối không thấy kho 'exam')
+    const char *sql = is_student
+        ? "SELECT id, content, option_a, option_b, option_c, option_d, difficulty, category, correct_answer, IFNULL(explanation, ''), purpose, created_by "
+          "FROM questions "
+          "WHERE (? = 'all' OR difficulty = ?) AND (? = 'all' OR category = ?) "
+          "  AND (? = '' OR content LIKE '%' || ? || '%') "
+          "  AND is_active = 1 AND purpose = 'practice' AND created_by = ? "
+          "ORDER BY id DESC LIMIT 100;"
+        : "SELECT id, content, option_a, option_b, option_c, option_d, difficulty, category, correct_answer, IFNULL(explanation, ''), purpose, created_by "
+          "FROM questions "
+          "WHERE (? = 'all' OR difficulty = ?) AND (? = 'all' OR category = ?) "
+          "  AND (? = '' OR content LIKE '%' || ? || '%') "
+          "  AND is_active = 1 "
+          "ORDER BY id DESC LIMIT 100;";
 
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
@@ -50,6 +62,11 @@ void handle_get_questions(sqlite3 *db, ClientSession *client, const char *payloa
     sqlite3_bind_text(stmt, 2, difficulty, -1, SQLITE_STATIC);
     sqlite3_bind_text(stmt, 3, category, -1, SQLITE_STATIC);
     sqlite3_bind_text(stmt, 4, category, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 5, search, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 6, search, -1, SQLITE_STATIC);
+    if (is_student) {
+        sqlite3_bind_text(stmt, 7, client->username, -1, SQLITE_STATIC);
+    }
 
     cJSON *arr = cJSON_CreateArray();
     while (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -62,6 +79,10 @@ void handle_get_questions(sqlite3 *db, ClientSession *client, const char *payloa
         cJSON_AddStringToObject(q, "option_d", (const char *)sqlite3_column_text(stmt, 5));
         cJSON_AddStringToObject(q, "difficulty", (const char *)sqlite3_column_text(stmt, 6));
         cJSON_AddStringToObject(q, "category", (const char *)sqlite3_column_text(stmt, 7));
+        cJSON_AddStringToObject(q, "correct_answer", (const char *)sqlite3_column_text(stmt, 8));
+        cJSON_AddStringToObject(q, "explanation", (const char *)sqlite3_column_text(stmt, 9));
+        cJSON_AddStringToObject(q, "purpose", (const char *)sqlite3_column_text(stmt, 10));
+        cJSON_AddStringToObject(q, "created_by", (const char *)sqlite3_column_text(stmt, 11));
         cJSON_AddItemToArray(arr, q);
     }
     sqlite3_finalize(stmt);
@@ -87,12 +108,6 @@ void handle_add_question(sqlite3 *db, ClientSession *client, const char *payload
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Chua dang nhap!\"}");
         return;
     }
-    
-    // Cho phép cả Giảng viên và Admin thêm câu hỏi
-    if (strcmp(client->role, "teacher") != 0 && strcmp(client->role, "admin") != 0) {
-        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Giang vien hoac Admin moi co quyen them cau hoi!\"}");
-        return;
-    }
 
     cJSON *root = cJSON_Parse(payload);
     if (!root) {
@@ -116,9 +131,15 @@ void handle_add_question(sqlite3 *db, ClientSession *client, const char *payload
         return;
     }
 
+    const char *req_purpose = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "purpose"));
+    const char *purpose = "practice";
+    if (strcmp(client->role, "teacher") == 0 || strcmp(client->role, "admin") == 0) {
+        purpose = (req_purpose && strcmp(req_purpose, "practice") == 0) ? "practice" : "exam";
+    }
+
     const char *sql =
-        "INSERT INTO questions (content, option_a, option_b, option_c, option_d, correct_answer, difficulty, category, explanation) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);";
+        "INSERT INTO questions (content, option_a, option_b, option_c, option_d, correct_answer, difficulty, category, explanation, created_by, purpose) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
         sqlite3_bind_text(stmt, 1, content, -1, SQLITE_STATIC);
@@ -130,6 +151,8 @@ void handle_add_question(sqlite3 *db, ClientSession *client, const char *payload
         sqlite3_bind_text(stmt, 7, diff, -1, SQLITE_STATIC);
         sqlite3_bind_text(stmt, 8, cat, -1, SQLITE_STATIC);
         sqlite3_bind_text(stmt, 9, expl ? expl : "", -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 10, client->username, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 11, purpose, -1, SQLITE_STATIC);
 
         if (sqlite3_step(stmt) == SQLITE_DONE) {
             send_line(client->sock_fd, "ADD_QUESTION_OK", "{\"message\":\"Da them cau hoi moi vao CSDL!\"}");

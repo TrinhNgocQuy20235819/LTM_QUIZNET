@@ -101,6 +101,8 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_publish_scores(g_db, client, payload);
     } else if (strcmp(cmd, "PUBLISH_DETAILS") == 0) {
         handle_publish_details(g_db, client, payload);
+    } else if (strcmp(cmd, "PUBLISH_RESULTS") == 0) {
+        handle_publish_results(g_db, client, payload);
     
     // ===== NHÓM LỆNH THÀNH VIÊN 3: EXAM ENGINE & ANALYTICS =====
     } else if (strcmp(cmd, "UPDATE_ANSWER") == 0) {

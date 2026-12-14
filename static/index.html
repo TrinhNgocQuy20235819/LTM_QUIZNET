@@ -151,7 +151,7 @@
               <span>📊 Điểm thi: <strong id="host-pub-scores-badge" style="color: #f59e0b;">🔒 Chưa công bố</strong></span>
               <span>📄 Bài thi: <strong id="host-pub-details-badge" style="color: #f59e0b;">🔒 Chưa công bố</strong></span>
             </div>
-            <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+            <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
               <button type="button" class="btn btn-sm btn-primary" id="btn-open-publish-modal">📢 Công Bố Kết Quả</button>
               <button type="button" class="btn btn-sm btn-secondary" id="btn-refresh-monitor">🔄 Làm mới</button>
             </div>
@@ -190,6 +190,9 @@
             <div style="display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap;">
               <button class="btn btn-success" id="btn-host-start-exam">
                 <span>🚀</span> Mở Phòng &amp; Phát Đề Ngay
+              </button>
+              <button class="btn btn-secondary" id="btn-host-edit-room" style="display: none;">
+                <span>✏️</span> Chỉnh Sửa Phòng
               </button>
               <button class="btn btn-danger" id="btn-host-end-exam-lobby" style="display: none;">
                 <span>⏹️</span> Kết Thúc Kỳ Thi
@@ -887,7 +890,7 @@
   <div class="modal-backdrop" id="modal-create-room">
     <div class="modal-dialog" style="max-width: 720px;">
       <div class="modal-header">
-        <h3>➕ Tạo Phòng Thi Mới (Giảng Viên)</h3>
+        <h3 id="cr-modal-title">➕ Tạo Phòng Thi Mới (Giảng Viên)</h3>
         <button type="button" class="modal-close-btn">&times;</button>
       </div>
       <form id="form-create-room">
@@ -974,7 +977,7 @@
 
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary btn-close-modal">Huỷ Bỏ</button>
-          <button type="submit" class="btn btn-primary">🚀 Khởi Tạo Phòng Thi</button>
+          <button type="submit" class="btn btn-primary" id="cr-submit-btn">🚀 Khởi Tạo Phòng Thi</button>
         </div>
       </form>
     </div>

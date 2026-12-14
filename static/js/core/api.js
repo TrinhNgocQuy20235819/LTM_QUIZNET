@@ -182,6 +182,15 @@ const API = {
     );
   },
 
+  async updateRoom(roomData) {
+    return await WSBridge.request(
+      'UPDATE_ROOM',
+      roomData,
+      ['UPDATE_ROOM_OK'],
+      ['UPDATE_ROOM_ERR']
+    );
+  },
+
   async getMyRoomResult(roomId, userId = null) {
     const payload = { room_id: Number(roomId) };
     if (userId !== null && userId !== undefined) payload.user_id = Number(userId);

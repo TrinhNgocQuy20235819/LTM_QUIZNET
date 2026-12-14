@@ -110,28 +110,35 @@
       </div>
     </section>
 
-    <!-- MÀN HÌNH PHÒNG CHỜ (LOBBY WAITING SCREEN) -->
     <section class="tab-pane" id="view-room-lobby">
       <div class="room-lobby-wrapper">
         <div class="lobby-hero-banner">
-          <h2 id="lobby-room-name" style="font-size: 1.8rem; font-weight: 800; color: #fff; margin-bottom: 0.5rem;">Phòng Thi Mạng</h2>
-          <p style="color: var(--text-muted);">Mã phòng thi (Chia sẻ cho sinh viên tham gia):</p>
+          <h2 id="lobby-room-name" style="font-size: 1.8rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.35rem;">Phòng Thi Mạng</h2>
+          <p style="color: var(--text-muted); margin-bottom: 0.5rem;">
+            Mã phòng thi (ID phòng để sinh viên tham gia):
+          </p>
 
           <div class="lobby-code-display" onclick="copyRoomCode(document.getElementById('lobby-room-code').textContent)" title="Bấm để sao chép">
             <span id="lobby-room-code">------</span>
             <span style="font-size: 1.1rem; cursor: pointer;">📋</span>
           </div>
 
-          <div style="display: flex; justify-content: center; gap: 1.5rem; color: var(--text-muted); font-size: 0.9rem; flex-wrap: wrap;">
-            <span>👥 Người tham gia: <strong id="lobby-participant-count" style="color: #fff;">1 người</strong></span>
-            <span>🎲 Chế độ đề: <strong style="color: #34d399;">Random đề riêng cho từng Sinh viên</strong></span>
-            <span>📶 Trạng thái: <strong style="color: #fbbf24;">Đang chờ Giảng viên phát đề</strong></span>
+          <div style="display: flex; justify-content: center; gap: 1.25rem; color: var(--text-muted); font-size: 0.9rem; flex-wrap: wrap; margin-top: 0.5rem;">
+            <span>👨‍🏫 Chủ phòng: <strong id="lobby-host-name" style="color: var(--text-primary);">--</strong></span>
+            <span>⏱️ Thời lượng: <strong id="lobby-duration" style="color: var(--text-primary);">-- phút</strong></span>
+            <span>📝 Số câu: <strong id="lobby-total-questions" style="color: var(--text-primary);">-- câu</strong></span>
+            <span>👥 Trong phòng: <strong id="lobby-participant-count" style="color: var(--text-primary);">0 người</strong></span>
+          </div>
+
+          <div style="display: flex; justify-content: center; gap: 1.25rem; color: var(--text-muted); font-size: 0.88rem; flex-wrap: wrap; margin-top: 0.55rem;">
+            <span>🕒 Lịch thi: <strong id="lobby-schedule" style="color: var(--text-primary);">Mở thủ công</strong></span>
+            <span>📶 Trạng thái: <strong id="lobby-status-text" style="color: #f59e0b;">🟡 Đang chờ bắt đầu</strong></span>
           </div>
         </div>
 
         <!-- Danh sách thí sinh trong phòng -->
         <div class="participants-list-wrap">
-          <h3 style="font-size: 1.1rem; font-weight: 700; color: #fff; margin-bottom: 0.75rem;">
+          <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--text-primary); margin-bottom: 0.75rem;">
             Danh sách trong phòng (<span id="lobby-count-sub">Trực tuyến</span>)
           </h3>
           <div class="participants-grid" id="lobby-participants-grid">
@@ -145,14 +152,26 @@
             <span>🚪</span> Rời Phòng
           </button>
 
+          <!-- Khu vực của Giảng viên (Chủ phòng) -->
           <div id="lobby-host-actions" style="display: none;">
             <button class="btn btn-success btn-lg" id="btn-host-start-exam">
-              <span>🚀</span> Phát Đề Random &amp; Bắt Đầu Thi (Giảng Viên)
+              <span>🚀</span> Mở Phòng &amp; Phát Đề Ngay (Giảng Viên)
             </button>
+            <div id="lobby-host-running-info" style="display: none; color: #10b981; font-weight: 600;">
+              🟢 Phòng thi đã mở — Sinh viên đang bấm bắt đầu &amp; làm bài...
+            </div>
           </div>
 
-          <div id="lobby-member-waiting" style="display: none; color: #fbbf24; font-weight: 600;">
-            ⏳ Đang chờ Giảng viên bấm bắt đầu thi (hệ thống sẽ phát bộ câu hỏi ngẫu nhiên riêng cho bạn)...
+          <!-- Khu vực của Sinh viên khi phòng đang chờ -->
+          <div id="lobby-member-waiting" style="display: none; color: #f59e0b; font-weight: 600;">
+            ⏳ Đang chờ Giảng viên mở phòng hoặc đến giờ bắt đầu...
+          </div>
+
+          <!-- Khu vực của Sinh viên khi phòng đã mở (gọi BEGIN_EXAM để nhận đề) -->
+          <div id="lobby-student-begin" style="display: none;">
+            <button class="btn btn-primary btn-lg" id="btn-student-begin-exam">
+              <span>📝</span> Bắt Đầu Làm Bài Ngay
+            </button>
           </div>
         </div>
       </div>

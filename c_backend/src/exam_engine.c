@@ -378,24 +378,28 @@ void finish_and_broadcast_room(sqlite3 *db, ExamRoom *room) {
 
     qsort(entries, (size_t)lb_count, sizeof(LeaderboardEntry), cmp_leaderboard);
 
+    int show_lb = (strcmp(room->room_type, "practice") == 0 || room->scores_published);
     cJSON *lb_arr = cJSON_CreateArray();
-    for (int i = 0; i < lb_count; i++) {
-        cJSON *e = cJSON_CreateObject();
-        cJSON_AddNumberToObject(e, "rank", i + 1);
-        cJSON_AddStringToObject(e, "username", entries[i].username);
-        cJSON_AddNumberToObject(e, "score", entries[i].score);
-        cJSON_AddNumberToObject(e, "correct_count", entries[i].correct_count);
-        cJSON_AddNumberToObject(e, "wrong_count", entries[i].wrong_count);
-        cJSON_AddNumberToObject(e, "unanswered_count", entries[i].unanswered_count);
-        cJSON_AddNumberToObject(e, "total_questions", entries[i].total_questions);
-        cJSON_AddNumberToObject(e, "duration_seconds", entries[i].duration_seconds);
-        cJSON_AddNumberToObject(e, "tab_switches", entries[i].tab_switches);
-        cJSON_AddItemToArray(lb_arr, e);
+    if (show_lb) {
+        for (int i = 0; i < lb_count; i++) {
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddNumberToObject(e, "rank", i + 1);
+            cJSON_AddStringToObject(e, "username", entries[i].username);
+            cJSON_AddNumberToObject(e, "score", entries[i].score);
+            cJSON_AddNumberToObject(e, "correct_count", entries[i].correct_count);
+            cJSON_AddNumberToObject(e, "wrong_count", entries[i].wrong_count);
+            cJSON_AddNumberToObject(e, "unanswered_count", entries[i].unanswered_count);
+            cJSON_AddNumberToObject(e, "total_questions", entries[i].total_questions);
+            cJSON_AddNumberToObject(e, "duration_seconds", entries[i].duration_seconds);
+            cJSON_AddNumberToObject(e, "tab_switches", entries[i].tab_switches);
+            cJSON_AddItemToArray(lb_arr, e);
+        }
     }
 
     cJSON *res = cJSON_CreateObject();
     cJSON_AddNumberToObject(res, "room_id", room->room_id);
     cJSON_AddStringToObject(res, "room_name", room->room_name);
+    cJSON_AddBoolToObject(res, "scores_published", show_lb);
     cJSON_AddItemToObject(res, "leaderboard", lb_arr);
 
     char *res_str = cJSON_PrintUnformatted(res);

@@ -14,6 +14,7 @@
 #define ROOM_WAITING      0
 #define ROOM_IN_PROGRESS  1
 #define ROOM_FINISHED     2
+#define ROOM_CLOSED       3
 
 
 typedef struct {
@@ -153,5 +154,17 @@ void handle_publish_details(sqlite3 *db, ClientSession *client, const char *payl
  * CMD: PUBLISH_RESULTS|{"room_id":1,"publish_scores":true,"publish_details":false}
  */
 void handle_publish_results(sqlite3 *db, ClientSession *client, const char *payload);
+
+/**
+ * Giảng viên kết thúc kỳ thi thủ công (chuyển sang `finished`, tự thu & chấm bài).
+ * CMD: END_EXAM|{"room_id":1}
+ */
+void handle_end_exam(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
+
+/**
+ * Giảng viên đóng hẳn phòng thi (chuyển sang `closed`, thí sinh không thể vào nữa).
+ * CMD: CLOSE_ROOM|{"room_id":1}
+ */
+void handle_close_room(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
 
 #endif

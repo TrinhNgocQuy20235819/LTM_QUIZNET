@@ -489,6 +489,19 @@ static cJSON *build_public_questions_json(sqlite3 *db, const Participant *p) {
     return arr;
 }
 
+// Tạo mảng JSON danh sách thí sinh hiện có trong phòng
+static cJSON *build_participants_array(const ExamRoom *room) {
+    cJSON *p_arr = cJSON_CreateArray();
+    for (int i = 0; i < room->participant_count; i++) {
+        cJSON *po = cJSON_CreateObject();
+        cJSON_AddStringToObject(po, "username", room->participants[i].username);
+        cJSON_AddBoolToObject(po, "is_host", room->participants[i].is_host);
+        cJSON_AddBoolToObject(po, "online", room->participants[i].sock_fd > 0);
+        cJSON_AddItemToArray(p_arr, po);
+    }
+    return p_arr;
+}
+
 // Broadcast thông báo danh sách người trong phòng chờ cho mọi socket đang đứng trong phòng
 static void broadcast_room_participants(const ExamRoom *room, const char *event_name, const char *actor_user) {
     cJSON *res = cJSON_CreateObject();
@@ -504,7 +517,7 @@ static void broadcast_room_participants(const ExamRoom *room, const char *event_
         cJSON_AddBoolToObject(po, "online", room->participants[i].sock_fd > 0);
         cJSON_AddItemToArray(p_arr, po);
     }
-    cJSON_AddItemToObject(res, "participants", p_arr);
+        cJSON_AddItemToObject(res, "participants", build_participants_array(room));
 
     char *str = cJSON_PrintUnformatted(res);
     cJSON_Delete(res);
@@ -600,11 +613,15 @@ void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
         cJSON *res = cJSON_CreateObject();
         cJSON_AddNumberToObject(res, "room_id", room->room_id);
         cJSON_AddStringToObject(res, "room_name", room->room_name);
+        cJSON_AddStringToObject(res, "host_name", room->host_name);
+        cJSON_AddBoolToObject(res, "is_host", p->is_host);
         cJSON_AddStringToObject(res, "status", "waiting");
         cJSON_AddStringToObject(res, "started_at", room->started_str);
         cJSON_AddStringToObject(res, "ended_at", room->ended_str);
         cJSON_AddNumberToObject(res, "duration_minutes", room->duration_minutes);
         cJSON_AddNumberToObject(res, "total_questions", p->num_questions);
+        cJSON_AddNumberToObject(res, "participant_count", room->participant_count);
+        cJSON_AddItemToObject(res, "participants", build_participants_array(room));
         char *res_str = cJSON_PrintUnformatted(res);
         send_line(client->sock_fd, "JOIN_ROOM_OK", res_str);
         free(res_str);
@@ -615,17 +632,22 @@ void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
             broadcast_room_participants(room, "PARTICIPANT_JOINED", client->username);
         }
     } else if (room->status == ROOM_IN_PROGRESS) {
-        // Phòng đang thi -> Ghi nhận started_at của thí sinh & phát đề ngay (đã ẩn đáp án)
+        // Phòng đang thi -> Nếu thí sinh chưa bấm BEGIN_EXAM thì chưa gửi đề!
         if (p->is_submitted) {
             send_line(client->sock_fd, "JOIN_ROOM_ERR", "{\"message\":\"Ban da nop bai trong phong nay roi!\"}");
         } else if (p->started_at == 0) {
-            // Chưa bấm bắt đầu làm bài -> Chưa gửi đề, chưa tính giờ!
             cJSON *res = cJSON_CreateObject();
             cJSON_AddNumberToObject(res, "room_id", room->room_id);
             cJSON_AddStringToObject(res, "room_name", room->room_name);
+            cJSON_AddStringToObject(res, "host_name", room->host_name);
+            cJSON_AddBoolToObject(res, "is_host", p->is_host);
             cJSON_AddStringToObject(res, "status", "in_progress");
+            cJSON_AddStringToObject(res, "started_at", room->started_str);
+            cJSON_AddStringToObject(res, "ended_at", room->ended_str);
             cJSON_AddNumberToObject(res, "duration_minutes", room->duration_minutes);
             cJSON_AddNumberToObject(res, "total_questions", p->num_questions);
+            cJSON_AddNumberToObject(res, "participant_count", room->participant_count);
+            cJSON_AddItemToObject(res, "participants", build_participants_array(room));
             char *res_str = cJSON_PrintUnformatted(res);
             send_line(client->sock_fd, "JOIN_ROOM_OK", res_str);
             free(res_str);

@@ -95,6 +95,12 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_start_exam(g_db, client, g_clients, MAX_CLIENTS, payload);
     } else if (strcmp(cmd, "BEGIN_EXAM") == 0) {
         handle_begin_exam(g_db, client, payload);
+    } else if (strcmp(cmd, "GET_ROOM_MONITOR") == 0) {
+        handle_get_room_monitor(g_db, client, payload);
+    } else if (strcmp(cmd, "PUBLISH_SCORES") == 0) {
+        handle_publish_scores(g_db, client, payload);
+    } else if (strcmp(cmd, "PUBLISH_DETAILS") == 0) {
+        handle_publish_details(g_db, client, payload);
     
     // ===== NHÓM LỆNH THÀNH VIÊN 3: EXAM ENGINE & ANALYTICS =====
     } else if (strcmp(cmd, "UPDATE_ANSWER") == 0) {

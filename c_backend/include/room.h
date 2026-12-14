@@ -61,7 +61,9 @@ typedef struct {
     char allowed_users[MAX_ALLOWED_USERS][MAX_USERNAME];
     int allowed_count;
     int is_public;
-
+    int scores_published;        // 0: chưa công bố điểm, 1: đã công bố điểm
+    int details_published;       // 0: chưa công bố bài làm, 1: đã công bố chi tiết đáp án
+    
     Participant participants[MAX_PARTICIPANTS];
     int participant_count;
     pthread_mutex_t room_lock;
@@ -127,5 +129,23 @@ extern ExamRoom g_rooms[MAX_ROOMS];
 extern int g_room_count;
 extern pthread_mutex_t g_rooms_mutex;
 ExamRoom *find_room_by_id(int room_id);
+
+/**
+ * Lấy thông tin chung phòng thi và bảng chi tiết thí sinh cho Giảng viên.
+ * CMD: GET_ROOM_MONITOR|{"room_id":1}
+ */
+void handle_get_room_monitor(sqlite3 *db, ClientSession *client, const char *payload);
+
+/**
+ * Giảng viên công bố điểm thi cho toàn bộ thí sinh trong phòng.
+ * CMD: PUBLISH_SCORES|{"room_id":1}
+ */
+void handle_publish_scores(sqlite3 *db, ClientSession *client, const char *payload);
+
+/**
+ * Giảng viên công bố chi tiết bài làm & đáp án cho thí sinh trong phòng.
+ * CMD: PUBLISH_DETAILS|{"room_id":1}
+ */
+void handle_publish_details(sqlite3 *db, ClientSession *client, const char *payload);
 
 #endif

@@ -7,6 +7,10 @@ function initRoomLobby() {
     wsClient.hostStartExam();
   });
 
+  document.getElementById('btn-student-begin-exam')?.addEventListener('click', () => {
+    wsClient.studentBeginExam();
+  });
+
   document.getElementById('btn-host-end-exam')?.addEventListener('click', () => {
     if (confirm('Bạn có chắc chắn muốn KẾT THÚC phòng thi ngay bây giờ? Tất cả bài làm của sinh viên sẽ được tự động thu và chấm điểm theo đề riêng.')) {
       wsClient.hostEndExam();
@@ -30,6 +34,7 @@ window.joinRoom = function(roomCode) {
     return;
   }
   const userName = window.appState.userName;
+  window.appState.currentRoomInfo = {};
 
   document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
   const lobbyView = document.getElementById('view-room-lobby');
@@ -41,7 +46,12 @@ window.joinRoom = function(roomCode) {
     },
 
     onParticipantJoined: (msg) => {
-      renderLobbyWaitingRoom(roomCode, msg.participants || []);
+      renderLobbyWaitingRoom(roomCode, msg);
+    },
+
+    onExamOpened: (msg) => {
+      window.showToast(msg.message || 'Phòng thi đã mở! Sinh viên có thể bấm Bắt đầu làm bài.', 'success');
+      renderLobbyWaitingRoom(roomCode, { ...window.appState.currentRoomInfo, status: 'in_progress' });
     },
 
     onExamStarted: (msg) => {
@@ -62,7 +72,7 @@ window.joinRoom = function(roomCode) {
         questions: msg.questions,
         durationSeconds: msg.remaining_seconds,
         roomCode: roomCode,
-        roomName: `Phòng ${roomCode}`,
+        roomName: msg.room_name || `Phòng ${roomCode}`,
         initialAnswers: msg.saved_answers || {}
       });
       if (msg.is_submitted) {
@@ -72,7 +82,7 @@ window.joinRoom = function(roomCode) {
     },
 
     onPeerSubmitted: (msg) => {
-      window.showToast(`🔔 Sinh viên ${msg.user_name} đã nộp bài (${msg.submitted_count}/${msg.total_count})`, 'info');
+      window.showToast(`🔔 Sinh viên ${msg.username || msg.user_name || ''} đã nộp bài`, 'info');
     },
 
     onPersonalResult: (msg) => {
@@ -91,24 +101,79 @@ window.joinRoom = function(roomCode) {
   });
 };
 
-function renderLobbyWaitingRoom(roomCode, participants) {
-  document.getElementById('lobby-room-code').textContent = roomCode;
-  const currentRoom = window.appState.allRooms.find(r => String(r.room_code || r.room_id) === String(roomCode));
-  const roomName = currentRoom ? currentRoom.room_name : `Phòng ${roomCode}`;
-  document.getElementById('lobby-room-name').textContent = roomName;
+function renderLobbyWaitingRoom(roomCode, payload = {}) {
+  const prev = window.appState.currentRoomInfo || {};
+  const info = { ...prev, ...payload };
+  window.appState.currentRoomInfo = info;
 
-  const isHost = participants.some(p => p.user_name === window.appState.userName && p.is_host) ||
-    (window.appState.role === 'teacher' && currentRoom && currentRoom.host_name === window.appState.userName);
+  const participants = Array.isArray(info.participants) ? info.participants : [];
+  const currentRoom = window.appState.allRooms.find(r => String(r.room_code || r.room_id) === String(roomCode));
+
+  const roomName = info.room_name || (currentRoom ? currentRoom.room_name : `Phòng ${roomCode}`);
+  const hostName = info.host_name || (currentRoom ? currentRoom.host_name : '--');
+  const duration = info.duration_minutes || (currentRoom ? currentRoom.duration_minutes : '--');
+  const totalQ = info.total_questions ?? (currentRoom ? currentRoom.num_questions : '--');
+  const status = info.status || (currentRoom ? currentRoom.status : 'waiting');
+  const startedAt = info.started_at || '';
+  const endedAt = info.ended_at || '';
+
+  document.getElementById('lobby-room-code').textContent = roomCode;
+  document.getElementById('lobby-room-name').textContent = roomName;
+  const hostEl = document.getElementById('lobby-host-name');
+  if (hostEl) hostEl.textContent = hostName;
+  const durEl = document.getElementById('lobby-duration');
+  if (durEl) durEl.textContent = `${duration} phút`;
+  const totalQEl = document.getElementById('lobby-total-questions');
+  if (totalQEl) totalQEl.textContent = `${totalQ} câu`;
+
+  const scheduleEl = document.getElementById('lobby-schedule');
+  if (scheduleEl) {
+    if (startedAt && endedAt) scheduleEl.textContent = `${startedAt} → ${endedAt}`;
+    else if (startedAt) scheduleEl.textContent = `Mở lúc ${startedAt}`;
+    else if (endedAt) scheduleEl.textContent = `Đóng lúc ${endedAt}`;
+    else scheduleEl.textContent = 'Mở thủ công';
+  }
+
+  const statusEl = document.getElementById('lobby-status-text');
+  if (statusEl) {
+    if (status === 'in_progress') {
+      statusEl.textContent = '🟢 Phòng đã mở — Đang làm bài';
+      statusEl.style.color = '#10b981';
+    } else if (status === 'finished') {
+      statusEl.textContent = '🔴 Đã kết thúc';
+      statusEl.style.color = '#ef4444';
+    } else {
+      statusEl.textContent = '🟡 Đang chờ bắt đầu';
+      statusEl.style.color = '#f59e0b';
+    }
+  }
+
+  const isHost = Boolean(info.is_host) ||
+    participants.some(p => (p.username || p.user_name) === window.appState.userName && p.is_host) ||
+    (window.appState.role === 'teacher' && hostName === window.appState.userName);
   window.appState.isCurrentHost = isHost;
 
   const hostActions = document.getElementById('lobby-host-actions');
+  const btnHostStart = document.getElementById('btn-host-start-exam');
+  const hostRunningInfo = document.getElementById('lobby-host-running-info');
   const memberWaiting = document.getElementById('lobby-member-waiting');
+  const studentBegin = document.getElementById('lobby-student-begin');
+
   if (isHost) {
     if (hostActions) hostActions.style.display = 'block';
     if (memberWaiting) memberWaiting.style.display = 'none';
+    if (studentBegin) studentBegin.style.display = 'none';
+    if (btnHostStart) btnHostStart.style.display = (status === 'waiting') ? 'inline-flex' : 'none';
+    if (hostRunningInfo) hostRunningInfo.style.display = (status === 'in_progress') ? 'block' : 'none';
   } else {
     if (hostActions) hostActions.style.display = 'none';
-    if (memberWaiting) memberWaiting.style.display = 'block';
+    if (status === 'in_progress') {
+      if (memberWaiting) memberWaiting.style.display = 'none';
+      if (studentBegin) studentBegin.style.display = 'block';
+    } else {
+      if (memberWaiting) memberWaiting.style.display = 'block';
+      if (studentBegin) studentBegin.style.display = 'none';
+    }
   }
 
   const grid = document.getElementById('lobby-participants-grid');
@@ -116,17 +181,24 @@ function renderLobbyWaitingRoom(roomCode, participants) {
   if (countEl) countEl.textContent = `${participants.length} người`;
 
   if (grid) {
-    grid.innerHTML = participants.map(p => `
-      <div class="participant-card ${p.is_host ? 'is-host' : ''}">
-        <div class="user-avatar-circle" style="width:30px;height:30px;font-size:0.8rem;">
-          ${(p.user_name || '?').charAt(0).toUpperCase()}
+    grid.innerHTML = participants.map(p => {
+      const uname = p.username || p.user_name || '?';
+      const isOnline = p.online !== false;
+      return `
+        <div class="participant-card ${p.is_host ? 'is-host' : ''}" style="${isOnline ? '' : 'opacity:0.55;'}">
+          <div class="user-avatar-circle" style="width:30px;height:30px;font-size:0.8rem;">
+            ${uname.charAt(0).toUpperCase()}
+          </div>
+          <div style="font-size:0.9rem; font-weight:600; color:var(--text-primary);">
+            ${escapeHtml(uname)}
+          </div>
+          ${p.is_host
+            ? '<span class="host-badge-tag">👨‍🏫 Giảng viên</span>'
+            : `<span style="font-size:0.7rem; color:${isOnline ? '#10b981' : 'var(--text-muted)'};">${isOnline ? '🎓 Sinh viên' : '⚪ Đã rời'}</span>`
+          }
         </div>
-        <div style="font-size:0.9rem; font-weight:600; color:#fff;">
-          ${escapeHtml(p.user_name)}
-        </div>
-        ${p.is_host ? '<span class="host-badge-tag">👨‍🏫 Giảng viên</span>' : '<span style="font-size:0.7rem; color:#34d399;">🎓 Sinh viên</span>'}
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 }
 

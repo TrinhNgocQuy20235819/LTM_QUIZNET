@@ -79,31 +79,11 @@ class WebSocketClient {
     WSBridge.on('PARTICIPANT_LEFT', refreshParticipants);
     WSBridge.on('PARTICIPANT_RECONNECTED', refreshParticipants);
 
-    // Khi giảng viên hoặc đồng hồ mở phòng (EXAM_OPENED) -> Sinh viên tự gọi BEGIN_EXAM để nhận đề riêng
-    WSBridge.on('EXAM_OPENED', async (msg) => {
+    // Khi giảng viên hoặc đồng hồ mở phòng (EXAM_OPENED) -> Cập nhật phòng chờ sang trạng thái mở thi
+    WSBridge.on('EXAM_OPENED', (msg) => {
       if (!this.currentRoomCode) return;
-      const role = (window.appState && window.appState.role) ? window.appState.role : 'student';
-      if (role === 'teacher' || role === 'admin') {
-        if (window.showToast) window.showToast('Phòng thi đã mở! Sinh viên có thể bắt đầu làm bài.', 'success');
-        return;
-      }
-      try {
-        const examData = await WSBridge.request(
-          'BEGIN_EXAM',
-          { room_id: Number(this.currentRoomCode) },
-          ['BEGIN_EXAM_OK'],
-          ['BEGIN_EXAM_ERR']
-        );
-        if (this.callbacks.onExamStarted) {
-          this.callbacks.onExamStarted({
-            ...examData,
-            room_code: String(this.currentRoomCode),
-            room_name: examData.room_name || msg.room_name || `Phòng ${this.currentRoomCode}`,
-            duration_seconds: (examData.duration_minutes || 15) * 60
-          });
-        }
-      } catch (err) {
-        if (this.callbacks.onError) this.callbacks.onError(err.message);
+      if (this.callbacks.onExamOpened) {
+        this.callbacks.onExamOpened(msg);
       }
     });
 
@@ -154,7 +134,7 @@ class WebSocketClient {
           });
         }
       } else if (callbacks.onParticipantJoined) {
-        callbacks.onParticipantJoined({ participants: res.participants || [] });
+        callbacks.onParticipantJoined(res);
       }
     } catch (err) {
       this.currentRoomCode = null;
@@ -188,6 +168,31 @@ class WebSocketClient {
         ['SUBMIT_ERR']
       );
       if (this.callbacks.onPersonalResult) this.callbacks.onPersonalResult(res);
+      return true;
+    } catch (err) {
+      if (this.callbacks.onError) this.callbacks.onError(err.message);
+      return false;
+    }
+  }
+
+  // Sinh viên bấm nút "Bắt đầu làm bài" sau khi phòng đã mở (CMD: BEGIN_EXAM)
+  async studentBeginExam() {
+    if (!this.currentRoomCode) return false;
+    try {
+      const examData = await WSBridge.request(
+        'BEGIN_EXAM',
+        { room_id: Number(this.currentRoomCode) },
+        ['BEGIN_EXAM_OK'],
+        ['BEGIN_EXAM_ERR']
+      );
+      if (this.callbacks.onExamStarted) {
+        this.callbacks.onExamStarted({
+          ...examData,
+          room_code: String(this.currentRoomCode),
+          room_name: examData.room_name || `Phòng ${this.currentRoomCode}`,
+          duration_seconds: (examData.duration_minutes || 15) * 60
+        });
+      }
       return true;
     } catch (err) {
       if (this.callbacks.onError) this.callbacks.onError(err.message);

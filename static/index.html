@@ -497,55 +497,72 @@
     </section>
 
     <!-- TAB 2: CHẾ ĐỘ LUYỆN TẬP -->
+    <!-- TAB 2: PHÒNG LUYỆN TẬP CÁ NHÂN (2 MỤC: DANH SÁCH PHÒNG & CÂU HỎI LUYỆN TẬP) -->
     <section class="tab-pane" id="tab-practice">
       <div class="section-header">
         <div class="section-title-wrap">
-          <h2><span>⚡</span> Chế Độ Thi Luyện Tập Cá Nhân</h2>
-          <p>Tự rèn luyện kỹ năng với các đề thi ngẫu nhiên tùy biến số lượng và độ khó</p>
+          <h2><span>⚡</span> Luyện Tập Cá Nhân</h2>
+          <p>Tự tạo phòng luyện tập với bộ đề ngẫu nhiên và quản lý câu hỏi ôn tập riêng của bạn</p>
+        </div>
+        <div style="display: flex; gap: 0.65rem; flex-wrap: wrap;">
+          <button type="button" class="btn btn-primary" id="btn-open-create-practice">
+            <span>➕</span> Tạo Phòng Luyện Tập
+          </button>
+          <button type="button" class="btn btn-secondary" id="btn-open-add-practice-q" style="display: none;">
+            <span>➕</span> Tạo Câu Hỏi Luyện Tập
+          </button>
         </div>
       </div>
 
-      <div style="max-width: 750px; margin: 0 auto;">
-        <div class="question-card-main">
-          <h3 style="font-size: 1.3rem; font-weight: 700; color: #fff; margin-bottom: 1.5rem;">
-            ⚙️ Thiết Lập Bài Thi Luyện Tập
-          </h3>
+      <!-- Thanh chuyển 2 mục con trong Luyện Tập -->
+      <div style="display: flex; gap: 0.65rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
+        <button type="button" class="btn btn-primary" id="btn-pr-tab-rooms">📋 Danh Sách Phòng Luyện Tập</button>
+        <button type="button" class="btn btn-secondary" id="btn-pr-tab-questions">📚 Câu Hỏi Luyện Tập Của Tôi</button>
+      </div>
 
-          <div class="form-group">
-            <label class="form-label" for="practice-category-select">Chủ đề kiến thức</label>
-            <select class="form-control" id="practice-category-select">
+      <!-- MỤC 1: DANH SÁCH PHÒNG LUYỆN TẬP -->
+      <div id="pr-pane-rooms">
+        <div class="room-filter-toolbar">
+          <div class="filter-pills">
+            <button class="filter-pill-btn pr-filter-pill active" data-pr-filter="all">Tất cả</button>
+            <button class="filter-pill-btn pr-filter-pill" data-pr-filter="waiting">🟡 Chưa làm</button>
+            <button class="filter-pill-btn pr-filter-pill" data-pr-filter="in_progress">🟢 Đang làm</button>
+            <button class="filter-pill-btn pr-filter-pill" data-pr-filter="finished">🔴 Đã hoàn thành</button>
+          </div>
+          <div class="room-search-box">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="input-search-practice-room" placeholder="Tìm phòng luyện tập hoặc chủ đề...">
+          </div>
+        </div>
+
+        <div class="rooms-grid" id="practice-rooms-grid">
+          <!-- Render động từ practice.js -->
+        </div>
+      </div>
+
+      <!-- MỤC 2: DANH SÁCH CÂU HỎI LUYỆN TẬP DO BẠN TẠO -->
+      <div id="pr-pane-questions" style="display: none;">
+        <div class="room-filter-toolbar">
+          <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
+            <select class="form-control" id="pr-q-filter-diff" style="width: auto;">
+              <option value="all">Tất cả độ khó</option>
+              <option value="easy">Dễ</option>
+              <option value="medium">Trung bình</option>
+              <option value="hard">Khó</option>
+            </select>
+            <select class="form-control" id="pr-q-filter-cat" style="width: auto;">
               <option value="all">Tất cả chủ đề</option>
             </select>
+            <span id="pr-q-total-count" style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">0 câu hỏi</span>
           </div>
+          <div class="room-search-box">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="input-search-practice-q" placeholder="Tìm nội dung câu hỏi của bạn...">
+          </div>
+        </div>
 
-          <div class="form-group">
-            <label class="form-label" for="practice-duration">Thời gian làm bài (Phút)</label>
-            <input type="number" class="form-control" id="practice-duration" value="10" min="1" max="180">
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">Cấu hình phân loại số lượng câu hỏi theo độ khó</label>
-            <div class="form-row-3">
-              <div>
-                <label style="font-size: 0.8rem; color: #34d399; font-weight: 600;">Dễ (Easy)</label>
-                <input type="number" class="form-control" id="practice-easy" value="5" min="0" max="50">
-              </div>
-              <div>
-                <label style="font-size: 0.8rem; color: #fbbf24; font-weight: 600;">Trung bình (Medium)</label>
-                <input type="number" class="form-control" id="practice-medium" value="3" min="0" max="50">
-              </div>
-              <div>
-                <label style="font-size: 0.8rem; color: #f87171; font-weight: 600;">Khó (Hard)</label>
-                <input type="number" class="form-control" id="practice-hard" value="2" min="0" max="50">
-              </div>
-            </div>
-          </div>
-
-          <div style="margin-top: 2rem;">
-            <button class="btn btn-primary btn-lg" id="btn-start-practice" style="width: 100%;">
-              <span>🚀</span> Bắt Đầu Luyện Tập Ngay
-            </button>
-          </div>
+        <div id="practice-questions-list">
+          <!-- Render động từ practice.js -->
         </div>
       </div>
     </section>
@@ -1053,7 +1070,7 @@
   <div class="modal-backdrop" id="modal-add-question">
     <div class="modal-dialog">
       <div class="modal-header">
-        <h3>➕ Thêm Câu Hỏi Mới Vào Ngân Hàng Đề</h3>
+        <h3 id="modal-question-title">➕ Thêm Câu Hỏi Mới Vào Ngân Hàng Đề</h3>
         <button class="modal-close-btn">&times;</button>
       </div>
       <form id="form-add-question">
@@ -1110,7 +1127,7 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary btn-close-modal">Đóng</button>
-          <button type="submit" class="btn btn-primary">Lưu Câu Hỏi</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-question">Lưu Câu Hỏi</button>
         </div>
       </form>
     </div>
@@ -1193,6 +1210,59 @@
         <button type="button" class="btn btn-secondary btn-close-modal">Huỷ Bỏ</button>
         <button type="button" class="btn btn-primary" id="btn-confirm-publish">🚀 Xác Nhận Công Bố</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal Thiết Lập Phòng Luyện Tập -->
+  <div class="modal-backdrop" id="modal-create-practice">
+    <div class="modal-dialog" style="max-width: 560px;">
+      <div class="modal-header">
+        <h3>⚡ Tạo Phòng Luyện Tập Mới</h3>
+        <button type="button" class="modal-close-btn">&times;</button>
+      </div>
+      <form id="form-create-practice">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="pr-room-name">Tên bài luyện tập *</label>
+            <input type="text" class="form-control" id="pr-room-name" required minlength="2" value="Luyện tập Mạng máy tính" placeholder="Ví dụ: Ôn tập Chương 2 - TCP/IP">
+          </div>
+
+          <div class="form-group" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem;">
+            <div>
+              <label class="form-label" for="practice-category-select">Chủ đề kiến thức</label>
+              <select class="form-control" id="practice-category-select">
+                <option value="all">Tất cả chủ đề</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="practice-duration">Thời gian làm bài (Phút) *</label>
+              <input type="number" class="form-control" id="practice-duration" required value="10" min="1" max="180">
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Cấu hình số lượng câu hỏi theo độ khó</label>
+            <div class="form-row-3">
+              <div>
+                <label style="font-size: 0.8rem; color: #34d399; font-weight: 600;">Dễ (Easy)</label>
+                <input type="number" class="form-control" id="practice-easy" value="2" min="0" max="50">
+              </div>
+              <div>
+                <label style="font-size: 0.8rem; color: #fbbf24; font-weight: 600;">Trung bình (Medium)</label>
+                <input type="number" class="form-control" id="practice-medium" value="1" min="0" max="50">
+              </div>
+              <div>
+                <label style="font-size: 0.8rem; color: #f87171; font-weight: 600;">Khó (Hard)</label>
+                <input type="number" class="form-control" id="practice-hard" value="1" min="0" max="50">
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-close-modal">Huỷ Bỏ</button>
+          <button type="submit" class="btn btn-primary" id="btn-start-practice">🚀 Tạo &amp; Bắt Đầu Luyện Tập</button>
+        </div>
+      </form>
     </div>
   </div>
 

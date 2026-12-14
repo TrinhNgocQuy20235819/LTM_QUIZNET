@@ -7,13 +7,63 @@ function refreshCategorySelects() {
     if (!res.categories) return;
     const opts = res.categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
     const practiceSelect = document.getElementById('practice-category-select');
+    const prQFilterCat = document.getElementById('pr-q-filter-cat');
     const filterCat = document.getElementById('filter-bank-cat');
     const modalCat = document.getElementById('new-q-category');
     if (practiceSelect) practiceSelect.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
+    if (prQFilterCat) prQFilterCat.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
     if (filterCat) filterCat.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
     if (modalCat && opts.length > 0) modalCat.innerHTML = opts;
   });
 }
+
+window.openQuestionModal = function(mode = 'add', payload = null) {
+  const modal = document.getElementById('modal-add-question');
+  const form = document.getElementById('form-add-question');
+  const titleEl = document.getElementById('modal-question-title');
+  const submitBtn = document.getElementById('btn-save-question');
+  if (!modal || !form) return;
+
+  if (mode === 'edit' && payload) {
+    window.appState.editingQuestionId = payload.id;
+    window.appState.addQuestionPurpose = payload.purpose || (window.appState.role === 'teacher' ? 'exam' : 'practice');
+    if (titleEl) titleEl.textContent = `✏️ Chỉnh Sửa Câu Hỏi #${payload.id}`;
+    if (submitBtn) submitBtn.textContent = '💾 Lưu Thay Đổi';
+
+    document.getElementById('new-q-content').value = payload.content || '';
+    document.getElementById('new-q-opt-a').value = payload.option_a || '';
+    document.getElementById('new-q-opt-b').value = payload.option_b || '';
+    document.getElementById('new-q-opt-c').value = payload.option_c || '';
+    document.getElementById('new-q-opt-d').value = payload.option_d || '';
+    document.getElementById('new-q-correct').value = payload.correct_answer || 'A';
+    document.getElementById('new-q-diff').value = payload.difficulty || 'medium';
+    document.getElementById('new-q-explain').value = payload.explanation || '';
+
+    const catSelect = document.getElementById('new-q-category');
+    if (catSelect && payload.category) {
+      const hasOpt = Array.from(catSelect.options).some((o) => o.value === payload.category);
+      if (!hasOpt) {
+        const opt = document.createElement('option');
+        opt.value = payload.category;
+        opt.textContent = payload.category;
+        catSelect.appendChild(opt);
+      }
+      catSelect.value = payload.category;
+    }
+  } else {
+    form.reset();
+    window.appState.editingQuestionId = null;
+    window.appState.addQuestionPurpose = typeof payload === 'string' ? payload : 'exam';
+    if (titleEl) {
+      titleEl.textContent = window.appState.addQuestionPurpose === 'practice'
+        ? '➕ Thêm Câu Hỏi Luyện Tập Cá Nhân'
+        : '➕ Thêm Câu Hỏi Mới Vào Ngân Hàng Đề';
+    }
+    if (submitBtn) submitBtn.textContent = 'Lưu Câu Hỏi';
+  }
+
+  modal.classList.add('active');
+};
 
 function initQuestionBankTab() {
   document.getElementById('filter-bank-diff')?.addEventListener('change', loadQuestionsBank);
@@ -25,11 +75,13 @@ function initQuestionBankTab() {
       window.showToast('Chỉ Giảng viên mới có quyền thêm câu hỏi!', 'error');
       return;
     }
-    document.getElementById('modal-add-question')?.classList.add('active');
+    window.openQuestionModal('add', 'exam');
   });
 
   document.getElementById('form-add-question')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const editingId = window.appState.editingQuestionId;
+    const purpose = window.appState.addQuestionPurpose || (window.appState.role === 'teacher' ? 'exam' : 'practice');
     const data = {
       content: document.getElementById('new-q-content').value.trim(),
       option_a: document.getElementById('new-q-opt-a').value.trim(),
@@ -39,17 +91,34 @@ function initQuestionBankTab() {
       correct_answer: document.getElementById('new-q-correct').value,
       difficulty: document.getElementById('new-q-diff').value,
       category: document.getElementById('new-q-category').value,
-      explanation: document.getElementById('new-q-explain').value.trim()
+      explanation: document.getElementById('new-q-explain').value.trim(),
+      purpose
     };
 
     try {
-      await API.addQuestion(data);
+      if (editingId) {
+        await API.updateQuestion({ id: editingId, ...data });
+        window.showToast(`Đã cập nhật câu hỏi #${editingId}!`, 'success');
+      } else {
+        await API.addQuestion(data);
+        window.showToast(
+          purpose === 'practice'
+            ? 'Đã thêm câu hỏi luyện tập mới!'
+            : 'Đã thêm câu hỏi mới vào ngân hàng đề!',
+          'success'
+        );
+      }
+      window.appState.editingQuestionId = null;
       document.getElementById('modal-add-question')?.classList.remove('active');
-      window.showToast('Đã thêm câu hỏi mới vào ngân hàng đề!', 'success');
+      document.getElementById('form-add-question')?.reset();
       refreshCategorySelects();
-      loadQuestionsBank();
+      if (window.appState.activeTab === 'practice' && typeof loadPracticeQuestions === 'function') {
+        loadPracticeQuestions();
+      } else {
+        loadQuestionsBank();
+      }
     } catch (err) {
-      window.showToast('Lỗi thêm câu hỏi: ' + err.message, 'error');
+      window.showToast((editingId ? 'Lỗi cập nhật câu hỏi: ' : 'Lỗi thêm câu hỏi: ') + err.message, 'error');
     }
   });
 }
@@ -76,6 +145,11 @@ function renderQuestionsBank(questions) {
   if (countEl) countEl.textContent = `${questions.length} câu hỏi`;
   if (!listContainer) return;
 
+  window.appState.bankQuestionsMap = {};
+  (questions || []).forEach((q) => {
+    window.appState.bankQuestionsMap[q.id] = q;
+  });
+
   if (questions.length === 0) {
     listContainer.innerHTML = `<div style="text-align:center; padding:3rem; color:var(--text-muted);">Không tìm thấy câu hỏi nào.</div>`;
     return;
@@ -93,9 +167,10 @@ function renderQuestionsBank(questions) {
             ${diffBadge}
             <span style="font-size:0.8rem; color:var(--text-dim);">${escapeHtml(q.category)}</span>
           </div>
-          <div style="display:flex; align-items:center; gap:0.75rem;">
-            <span style="font-size:0.8rem; color:var(--text-muted); font-family:var(--font-mono);">ID: ${q.id}</span>
-            <button class="btn btn-sm btn-danger" onclick="handleDeleteQuestion(${q.id})">🗑️ Xóa</button>
+          <div style="display:flex; align-items:center; gap:0.5rem;">
+            <span style="font-size:0.8rem; color:var(--text-muted); font-family:var(--font-mono); margin-right:0.25rem;">ID: ${q.id}</span>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="handleEditQuestion(${q.id})">✏️ Sửa</button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="handleDeleteQuestion(${q.id})">🗑️ Xóa</button>
           </div>
         </div>
 
@@ -132,12 +207,25 @@ function renderQuestionsBank(questions) {
   }).join('');
 }
 
+window.handleEditQuestion = function(questionId) {
+  const q = window.appState.bankQuestionsMap?.[questionId];
+  if (!q) {
+    window.showToast('Không tìm thấy dữ liệu câu hỏi!', 'error');
+    return;
+  }
+  window.openQuestionModal('edit', q);
+};
+
 window.handleDeleteQuestion = async function(questionId) {
-  if (!(await window.showConfirm(`Bạn có chắc chắn muốn xóa câu hỏi ID #${questionId} khỏi ngân hàng đề không?`, { okText: 'Xóa', danger: true }))) return;
+  if (!(await window.showConfirm(`Bạn có chắc chắn muốn xóa câu hỏi ID #${questionId} không?`, { okText: 'Xóa', danger: true }))) return;
   try {
     await API.deleteQuestion(questionId);
     window.showToast(`Đã xóa câu hỏi #${questionId}`, 'success');
-    loadQuestionsBank();
+    if (window.appState.activeTab === 'practice' && typeof loadPracticeQuestions === 'function') {
+      loadPracticeQuestions();
+    } else {
+      loadQuestionsBank();
+    }
   } catch (err) {
     window.showToast(err.message, 'error');
   }

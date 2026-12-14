@@ -258,8 +258,12 @@ void handle_create_room(sqlite3 *db, ClientSession *client, ClientSession all_cl
         return;
     }
 
-    // Phân quyền RBAC: Teacher/Admin tạo phòng 'exam', Student chỉ tạo phòng 'practice'
-    const char *room_type = (strcmp(client->role, "teacher") == 0 || strcmp(client->role, "admin") == 0) ? "exam" : "practice";
+    // Phân quyền RBAC: Student luôn tạo 'practice'; Teacher/Admin mặc định 'exam' (hoặc 'practice' nếu yêu cầu)
+    const char *req_type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "room_type"));
+    const char *room_type = "practice";
+    if (strcmp(client->role, "teacher") == 0 || strcmp(client->role, "admin") == 0) {
+        room_type = (req_type && strcmp(req_type, "practice") == 0) ? "practice" : "exam";
+    }
 
     // Kiểm tra kho câu hỏi có đủ theo purpose + category + difficulty không
     if (count_available_questions(db, room_type, category, "easy") < easy ||

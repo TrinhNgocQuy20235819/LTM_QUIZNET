@@ -18,6 +18,18 @@ void handle_get_questions(sqlite3 *db, ClientSession *client, const char *payloa
 void handle_add_question(sqlite3 *db, ClientSession *client, const char *payload);
 
 /**
+ * Cập nhật nội dung câu hỏi (CMD: UPDATE_QUESTION).
+ * Giảng viên/Admin sửa được câu hỏi; Sinh viên chỉ sửa được câu hỏi luyện tập do chính mình tạo.
+ */
+void handle_update_question(sqlite3 *db, ClientSession *client, const char *payload);
+
+/**
+ * Xóa câu hỏi khỏi CSDL (CMD: DELETE_QUESTION).
+ * Giảng viên/Admin xóa được câu hỏi; Sinh viên chỉ xóa được câu hỏi luyện tập do chính mình tạo.
+ */
+void handle_delete_question(sqlite3 *db, ClientSession *client, const char *payload);
+
+/**
  * Lấy danh sách chủ đề kiến thức hiện có trong ngân hàng câu hỏi.
  * CMD: GET_CATEGORIES|{}
  */

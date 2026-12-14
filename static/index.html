@@ -79,7 +79,7 @@
           <p id="rooms-section-desc">Tham gia phòng thi trực tuyến thời gian thực — Mỗi sinh viên nhận một bộ đề ngẫu nhiên độc lập</p>
         </div>
         <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-          <button class="btn btn-secondary" id="btn-open-join-code">
+          <button class="btn btn-secondary" id="btn-open-join-code" style="display: none;">
             <span>🔑</span> Nhập Mã Phòng
           </button>
           <!-- Chỉ hiển thị cho Giảng viên (teacher) -->
@@ -114,13 +114,8 @@
       <div class="room-lobby-wrapper">
         <div class="lobby-hero-banner">
           <h2 id="lobby-room-name" style="font-size: 1.8rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.35rem;">Phòng Thi Mạng</h2>
-          <p style="color: var(--text-muted); margin-bottom: 0.5rem;">
-            Mã phòng thi (ID phòng để sinh viên tham gia):
-          </p>
-
-          <div class="lobby-code-display" onclick="copyRoomCode(document.getElementById('lobby-room-code').textContent)" title="Bấm để sao chép">
+          <div id="lobby-code-box-wrap" style="display: none;">
             <span id="lobby-room-code">------</span>
-            <span style="font-size: 1.1rem; cursor: pointer;">📋</span>
           </div>
 
           <div style="display: flex; justify-content: center; gap: 1.25rem; color: var(--text-muted); font-size: 0.9rem; flex-wrap: wrap; margin-top: 0.5rem;">
@@ -148,15 +143,15 @@
 
         <!-- Khung Quản Lý & Giám Sát 2 Phần (Chỉ hiển thị cho Giảng viên) -->
         <div id="host-monitor-panel" style="display: none; margin-top: 1.5rem;">
-          <!-- Phần 1: Thanh Công bố điểm & bài thi -->
+          <!-- Phần 1: Thanh Công bố kết quả & tóm tắt sĩ số -->
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; padding: 1rem 1.25rem; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--bg-tertiary); margin-bottom: 1.25rem;">
             <div style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; font-size: 0.88rem;">
+              <span>👥 Tiến độ: <strong id="host-progress-badge" style="color: var(--text-primary);">0/0 đã nộp</strong></span>
               <span>📊 Điểm thi: <strong id="host-pub-scores-badge" style="color: #f59e0b;">🔒 Chưa công bố</strong></span>
-              <span>📄 Chi tiết bài làm: <strong id="host-pub-details-badge" style="color: #f59e0b;">🔒 Chưa công bố</strong></span>
+              <span>📄 Bài thi: <strong id="host-pub-details-badge" style="color: #f59e0b;">🔒 Chưa công bố</strong></span>
             </div>
             <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
-              <button type="button" class="btn btn-sm btn-primary" id="btn-publish-scores">📢 Công Bố Điểm Thi</button>
-              <button type="button" class="btn btn-sm btn-secondary" id="btn-publish-details">📄 Công Bố Bài Thi</button>
+              <button type="button" class="btn btn-sm btn-primary" id="btn-open-publish-modal">📢 Công Bố Kết Quả</button>
               <button type="button" class="btn btn-sm btn-secondary" id="btn-refresh-monitor">🔄 Làm mới</button>
             </div>
           </div>
@@ -184,7 +179,7 @@
         </div>
 
         <!-- Điều khiển của Giảng viên (Host) / Sinh viên -->
-        <div class="lobby-control-bar">
+        <div class="lobby-control-bar" style="margin-top: 1.25rem;">
           <button class="btn btn-secondary" id="btn-leave-lobby">
             <span>🚪</span> Rời Phòng
           </button>
@@ -1087,6 +1082,41 @@
       <div class="modal-body" id="review-questions-container" style="max-height: 70vh; overflow-y: auto;"></div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary btn-close-modal">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Xác Nhận Công Bố Kết Quả (Giảng viên) -->
+  <div class="modal-backdrop" id="modal-publish-results">
+    <div class="modal-dialog" style="max-width: 500px;">
+      <div class="modal-header">
+        <h3>📢 Xác Nhận Công Bố Kết Quả</h3>
+        <button type="button" class="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div style="padding: 0.85rem 1rem; border-radius: var(--radius-sm); background: var(--bg-tertiary); border: 1px solid var(--card-border); margin-bottom: 1rem; font-size: 0.9rem;">
+          <div>Trạng thái phòng: <strong id="pub-modal-room-status">--</strong></div>
+          <div style="margin-top: 0.35rem;">Tình hình nộp bài: <strong id="pub-modal-sub-count">0 / 0 thí sinh</strong></div>
+        </div>
+
+        <div id="pub-warning-box" style="display: none; padding: 0.8rem 1rem; border-radius: var(--radius-sm); background: rgba(245, 158, 11, 0.14); border: 1px solid #f59e0b; color: #d97706; font-size: 0.86rem; margin-bottom: 1rem;">
+          ⚠️ <strong>Cảnh báo:</strong> Chưa đủ 100% thí sinh trong Whitelist nộp bài (hoặc phòng vẫn đang diễn ra). Nếu công bố ngay, tất cả thí sinh đã nộp sẽ thấy kết quả.
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 0.75rem; font-size: 0.92rem;">
+          <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer;">
+            <input type="checkbox" id="pub-opt-scores" checked>
+            <span><strong>Công bố điểm thi</strong> (Điểm số &amp; số câu đúng/sai)</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer;">
+            <input type="checkbox" id="pub-opt-details">
+            <span><strong>Công bố kèm chi tiết bài làm &amp; đáp án</strong> (Cho phép xem lời giải)</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-close-modal">Huỷ Bỏ</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm-publish">🚀 Xác Nhận Công Bố</button>
       </div>
     </div>
   </div>

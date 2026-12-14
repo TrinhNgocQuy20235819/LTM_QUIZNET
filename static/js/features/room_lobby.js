@@ -27,24 +27,48 @@ function initRoomLobby() {
     switchTab('rooms');
   });
 
-  document.getElementById('btn-publish-scores')?.addEventListener('click', async () => {
-    const rid = wsClient.currentRoomCode;
-    if (!rid) return;
-    try {
-      await API.publishRoomScores(rid);
-      window.showToast('Đã công bố điểm thi cho tất cả thí sinh!', 'success');
-      loadHostRoomMonitor(rid);
-    } catch (err) {
-      alert(err.message);
+  document.getElementById('btn-open-publish-modal')?.addEventListener('click', () => {
+    const data = window.appState.lastMonitorData;
+    if (!data) return;
+
+    const total = data.whitelist_count || (data.participants ? data.participants.length : 0);
+    const sub = data.submitted_count ?? 0;
+
+    document.getElementById('pub-modal-room-status').textContent =
+      data.status === 'finished' ? '🔴 Đã kết thúc' : (data.status === 'in_progress' ? '🟢 Đang diễn ra' : '🟡 Chưa bắt đầu');
+    document.getElementById('pub-modal-sub-count').textContent = `${sub} / ${total} thí sinh đã nộp`;
+
+    const warnBox = document.getElementById('pub-warning-box');
+    if (warnBox) warnBox.style.display = (sub < total || data.status !== 'finished') ? 'block' : 'none';
+
+    const optScores = document.getElementById('pub-opt-scores');
+    const optDetails = document.getElementById('pub-opt-details');
+    if (optScores) {
+      optScores.checked = true;
+      optScores.disabled = Boolean(data.scores_published);
     }
+    if (optDetails) {
+      optDetails.checked = Boolean(data.details_published);
+      optDetails.disabled = Boolean(data.details_published);
+    }
+
+    document.getElementById('modal-publish-results')?.classList.add('active');
   });
 
-  document.getElementById('btn-publish-details')?.addEventListener('click', async () => {
+  document.getElementById('btn-confirm-publish')?.addEventListener('click', async () => {
     const rid = wsClient.currentRoomCode;
     if (!rid) return;
+    const pubScores = document.getElementById('pub-opt-scores')?.checked || false;
+    const pubDetails = document.getElementById('pub-opt-details')?.checked || false;
+    if (!pubScores && !pubDetails) {
+      alert('Vui lòng chọn ít nhất 1 mục để công bố!');
+      return;
+    }
+
     try {
-      await API.publishRoomDetails(rid);
-      window.showToast('Đã công bố chi tiết bài làm & đáp án!', 'success');
+      await API.publishResults(rid, pubScores, pubDetails);
+      document.getElementById('modal-publish-results')?.classList.remove('active');
+      window.showToast('Đã công bố kết quả cho thí sinh!', 'success');
       loadHostRoomMonitor(rid);
     } catch (err) {
       alert(err.message);
@@ -256,11 +280,17 @@ async function loadHostRoomMonitor(roomCode) {
 }
 
 function renderHostMonitorTable(roomCode, data) {
+  window.appState.lastMonitorData = data;
   const scoresBadge = document.getElementById('host-pub-scores-badge');
   const detailsBadge = document.getElementById('host-pub-details-badge');
-  const btnScores = document.getElementById('btn-publish-scores');
-  const btnDetails = document.getElementById('btn-publish-details');
+  const progressBadge = document.getElementById('host-progress-badge');
+  const btnPubModal = document.getElementById('btn-open-publish-modal');
 
+  const list = data.participants || [];
+  const totalWl = data.whitelist_count || list.length;
+  const subCnt = data.submitted_count ?? 0;
+
+  if (progressBadge) progressBadge.textContent = `${subCnt}/${totalWl} đã nộp`;
   if (scoresBadge) {
     scoresBadge.textContent = data.scores_published ? '✅ Đã công bố' : '🔒 Chưa công bố';
     scoresBadge.style.color = data.scores_published ? '#10b981' : '#f59e0b';
@@ -269,24 +299,34 @@ function renderHostMonitorTable(roomCode, data) {
     detailsBadge.textContent = data.details_published ? '✅ Đã công bố' : '🔒 Chưa công bố';
     detailsBadge.style.color = data.details_published ? '#10b981' : '#f59e0b';
   }
-  if (btnScores) btnScores.disabled = Boolean(data.scores_published);
-  if (btnDetails) btnDetails.disabled = Boolean(data.details_published);
+  if (btnPubModal) {
+    if (data.scores_published && data.details_published) {
+      btnPubModal.textContent = '✅ Đã Công Bố Toàn Bộ';
+      btnPubModal.disabled = true;
+    } else if (data.scores_published) {
+      btnPubModal.textContent = '📄 Công Bố Thêm Bài Thi';
+      btnPubModal.disabled = false;
+    } else {
+      btnPubModal.textContent = '📢 Công Bố Kết Quả';
+      btnPubModal.disabled = false;
+    }
+  }
 
   const tbody = document.getElementById('host-monitor-tbody');
   if (!tbody) return;
 
-  const list = data.participants || [];
   const countEl = document.getElementById('lobby-participant-count');
   if (countEl) countEl.textContent = `${list.length} thí sinh`;
 
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:1.5rem; color:var(--text-muted);">Chưa có thí sinh nào vào phòng.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:1.5rem; color:var(--text-muted);">Chưa có thí sinh nào trong Whitelist.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = list.map((p) => {
     let stText = '🟡 Đang chờ';
-    if (p.exam_status === 'submitted') stText = '✅ Đã nộp bài';
+    if (p.exam_status === 'not_joined') stText = '⚪ Chưa vào phòng';
+    else if (p.exam_status === 'submitted') stText = '✅ Đã nộp bài';
     else if (p.exam_status === 'in_progress') stText = '✏️ Đang làm bài';
 
     const durText = p.is_submitted ? `${Math.floor(p.duration_seconds / 60)}p ${p.duration_seconds % 60}s` : '--';

@@ -154,6 +154,18 @@ const API = {
     );
   },
 
+  async publishResults(roomId, publishScores = true, publishDetails = false) {
+    return await WSBridge.request(
+      'PUBLISH_RESULTS',
+      {
+        room_id: Number(roomId),
+        publish_scores: Boolean(publishScores),
+        publish_details: Boolean(publishDetails)
+      },
+      ['PUBLISH_RESULTS_OK']
+    );
+  },
+
   async getMyRoomResult(roomId, userId = null) {
     const payload = { room_id: Number(roomId) };
     if (userId !== null && userId !== undefined) payload.user_id = Number(userId);

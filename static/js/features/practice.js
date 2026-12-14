@@ -15,7 +15,7 @@ function initPracticeTab() {
       const category = document.getElementById('practice-category-select')?.value || 'all';
 
       if (easy + medium + hard <= 0) {
-        alert('Vui lòng chọn ít nhất 1 câu hỏi!');
+        window.showToast('Vui lòng chọn ít nhất 1 câu hỏi!', 'warning');
         return;
       }
 
@@ -40,7 +40,7 @@ function initPracticeTab() {
           });
         }
       } catch (err) {
-        alert('Lỗi tạo bài luyện tập: ' + err.message);
+        window.showToast('Lỗi tạo bài luyện tập: ' + err.message, 'error');
       } finally {
         startBtn.disabled = false;
         startBtn.textContent = '🚀 Bắt Đầu Luyện Tập Ngay';

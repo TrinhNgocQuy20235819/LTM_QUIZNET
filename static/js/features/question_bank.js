@@ -49,7 +49,7 @@ function initQuestionBankTab() {
       refreshCategorySelects();
       loadQuestionsBank();
     } catch (err) {
-      alert('Lỗi thêm câu hỏi: ' + err.message);
+      window.showToast('Lỗi thêm câu hỏi: ' + err.message, 'error');
     }
   });
 }
@@ -133,12 +133,12 @@ function renderQuestionsBank(questions) {
 }
 
 window.handleDeleteQuestion = async function(questionId) {
-  if (!confirm(`Bạn có chắc chắn muốn xóa câu hỏi ID #${questionId} khỏi ngân hàng đề không?`)) return;
+  if (!(await window.showConfirm(`Bạn có chắc chắn muốn xóa câu hỏi ID #${questionId} khỏi ngân hàng đề không?`, { okText: 'Xóa', danger: true }))) return;
   try {
     await API.deleteQuestion(questionId);
     window.showToast(`Đã xóa câu hỏi #${questionId}`, 'success');
     loadQuestionsBank();
   } catch (err) {
-    alert(err.message);
+    window.showToast(err.message, 'error');
   }
 };

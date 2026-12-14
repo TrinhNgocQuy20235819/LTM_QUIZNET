@@ -31,6 +31,7 @@ static time_t parse_datetime_str(const char *str) {
 static const char *status_to_str(int status) {
     if (status == ROOM_IN_PROGRESS) return "in_progress";
     if (status == ROOM_FINISHED) return "finished";
+    if (status == ROOM_CLOSED) return "closed";
     return "waiting";
 }
 
@@ -99,6 +100,17 @@ static char *build_rooms_json_for_client(const ClientSession *client, const char
         cJSON_AddStringToObject(obj, "started_at", r->started_str);
         cJSON_AddStringToObject(obj, "ended_at", r->ended_str);
         cJSON_AddBoolToObject(obj, "is_public", r->is_public);
+
+        int my_sub = 0;
+        for (int p = 0; p < r->participant_count; p++) {
+            if (r->participants[p].user_id == client->user_id && r->participants[p].is_submitted) {
+                my_sub = 1;
+                break;
+            }
+        }
+        cJSON_AddBoolToObject(obj, "my_submitted", my_sub);
+        cJSON_AddBoolToObject(obj, "scores_published", r->scores_published);
+        cJSON_AddBoolToObject(obj, "details_published", r->details_published);
         cJSON_AddItemToArray(arr, obj);
     }
     pthread_mutex_unlock(&g_rooms_mutex);
@@ -139,7 +151,7 @@ void init_rooms_from_db(sqlite3 *db) {
     const char *sql =
         "SELECT r.id, r.room_name, r.host_id, IFNULL(u.username, 'unknown'), r.room_type, "
         "       r.question_category, r.duration_minutes, r.easy_count, r.medium_count, r.hard_count, "
-        "       r.status, IFNULL(r.started_at, ''), IFNULL(r.ended_at, ''), IFNULL(r.allowed_users_json, '[]'), r.is_public "
+        "       r.status, IFNULL(r.started_at, ''), IFNULL(r.ended_at, ''), IFNULL(r.allowed_users_json, '[]'), r.is_public, IFNULL(r.scores_published, 0), IFNULL(r.details_published, 0) "
         "FROM rooms r "
         "LEFT JOIN users u ON r.host_id = u.id "
         "ORDER BY r.id ASC LIMIT ?;";
@@ -170,6 +182,7 @@ void init_rooms_from_db(sqlite3 *db) {
         const char *st = (const char *)sqlite3_column_text(stmt, 10);
         if (strcmp(st, "in_progress") == 0) r->status = ROOM_IN_PROGRESS;
         else if (strcmp(st, "finished") == 0) r->status = ROOM_FINISHED;
+        else if (strcmp(st, "closed") == 0) r->status = ROOM_CLOSED;
         else r->status = ROOM_WAITING;
 
         const char *st_str = (const char *)sqlite3_column_text(stmt, 11);
@@ -194,6 +207,8 @@ void init_rooms_from_db(sqlite3 *db) {
         if (arr) cJSON_Delete(arr);
 
         r->is_public = sqlite3_column_int(stmt, 14);
+        r->scores_published = sqlite3_column_int(stmt, 15);
+        r->details_published = sqlite3_column_int(stmt, 16);
         g_room_count++;
     }
     pthread_mutex_unlock(&g_rooms_mutex);
@@ -272,10 +287,12 @@ void handle_create_room(sqlite3 *db, ClientSession *client, ClientSession all_cl
         allowed_json_str = strdup("[]");
     }
 
+    int pub_default = (strcmp(room_type, "practice") == 0) ? 1 : 0;
+
     const char *sql =
         "INSERT INTO rooms (room_name, host_id, room_type, question_category, duration_minutes, "
-        "                   easy_count, medium_count, hard_count, status, started_at, ended_at, allowed_users_json, is_public) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?);";
+        "                   easy_count, medium_count, hard_count, status, started_at, ended_at, allowed_users_json, is_public, scores_published, details_published) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?, ?);";
 
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
@@ -297,6 +314,8 @@ void handle_create_room(sqlite3 *db, ClientSession *client, ClientSession all_cl
     sqlite3_bind_text(stmt, 10, end_time_str ? end_time_str : "", -1, SQLITE_STATIC);
     sqlite3_bind_text(stmt, 11, allowed_json_str, -1, SQLITE_STATIC);
     sqlite3_bind_int(stmt, 12, is_pub);
+    sqlite3_bind_int(stmt, 13, pub_default);
+    sqlite3_bind_int(stmt, 14, pub_default);
 
     if (sqlite3_step(stmt) != SQLITE_DONE) {
         send_line(client->sock_fd, "CREATE_ROOM_ERR", "{\"message\":\"Khong the luu phong thi\"}");
@@ -331,6 +350,8 @@ void handle_create_room(sqlite3 *db, ClientSession *client, ClientSession all_cl
         r->hard_count = hard;
         r->status = ROOM_WAITING;
         r->is_public = is_pub;
+        r->scores_published = pub_default;
+        r->details_published = pub_default;
 
         if (start_time_str && strlen(start_time_str) > 0) {
             snprintf(r->started_str, sizeof(r->started_str), "%s", start_time_str);
@@ -569,8 +590,13 @@ void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
     }
 
     time_t now = time(NULL);
-    if (room->status == ROOM_FINISHED || (room->ended_at > 0 && now >= room->ended_at)) {
-        send_line(client->sock_fd, "JOIN_ROOM_ERR", "{\"message\":\"Phong thi da ket thuc!\"}");
+    int is_host_user = (room->host_id == client->user_id);
+    if (room->status == ROOM_CLOSED) {
+        send_line(client->sock_fd, "JOIN_ROOM_ERR", "{\"message\":\"Phong thi da dong!\"}");
+        return;
+    }
+    if (!is_host_user && (room->status == ROOM_FINISHED || (room->ended_at > 0 && now >= room->ended_at))) {
+        send_line(client->sock_fd, "JOIN_ROOM_ERR", "{\"message\":\"Ky thi da ket thuc!\"}");
         return;
     }
 
@@ -608,18 +634,18 @@ void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
         assign_questions_for_participant(db, room, p);
     }
 
-    if (room->status == ROOM_WAITING) {
-        // BẢO MẬT: Phòng đang chờ (chưa tới started_at & Host chưa bấm bắt đầu) -> CHƯA gửi câu hỏi!
+    if (room->status == ROOM_WAITING || (room->status == ROOM_FINISHED && p->is_host)) {
+        // Phòng đang chờ hoặc Giảng viên vào lại phòng đã kết thúc để quản lý/công bố
         cJSON *res = cJSON_CreateObject();
         cJSON_AddNumberToObject(res, "room_id", room->room_id);
         cJSON_AddStringToObject(res, "room_name", room->room_name);
         cJSON_AddStringToObject(res, "host_name", room->host_name);
         cJSON_AddBoolToObject(res, "is_host", p->is_host);
-        cJSON_AddStringToObject(res, "status", "waiting");
+        cJSON_AddStringToObject(res, "status", status_to_str(room->status));
         cJSON_AddStringToObject(res, "started_at", room->started_str);
         cJSON_AddStringToObject(res, "ended_at", room->ended_str);
         cJSON_AddNumberToObject(res, "duration_minutes", room->duration_minutes);
-        cJSON_AddNumberToObject(res, "total_questions", p->num_questions);
+        cJSON_AddNumberToObject(res, "total_questions", room->easy_count + room->medium_count + room->hard_count);
         cJSON_AddNumberToObject(res, "participant_count", room->participant_count);
         cJSON_AddItemToObject(res, "participants", build_participants_array(room));
         char *res_str = cJSON_PrintUnformatted(res);
@@ -645,7 +671,7 @@ void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
             cJSON_AddStringToObject(res, "started_at", room->started_str);
             cJSON_AddStringToObject(res, "ended_at", room->ended_str);
             cJSON_AddNumberToObject(res, "duration_minutes", room->duration_minutes);
-            cJSON_AddNumberToObject(res, "total_questions", p->num_questions);
+            cJSON_AddNumberToObject(res, "total_questions", room->easy_count + room->medium_count + room->hard_count);
             cJSON_AddNumberToObject(res, "participant_count", room->participant_count);
             cJSON_AddItemToObject(res, "participants", build_participants_array(room));
             char *res_str = cJSON_PrintUnformatted(res);
@@ -1008,4 +1034,468 @@ void handle_begin_exam(sqlite3 *db, ClientSession *client, const char *payload) 
     char log_det[64];
     snprintf(log_det, sizeof(log_det), "RoomID=%d (Student started attempt)", room_id);
     log_network_event(db, client, "BEGIN_EXAM", "OK", log_det);
+}
+
+void handle_get_room_monitor(sqlite3 *db, ClientSession *client, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_id = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    if (!cJSON_IsNumber(j_id)) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_id->valueint;
+    cJSON_Delete(root);
+
+    pthread_mutex_lock(&g_rooms_mutex);
+    ExamRoom *room = find_room_by_id(room_id);
+    pthread_mutex_unlock(&g_rooms_mutex);
+
+    if (!room) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Khong tim thay phong thi!\"}");
+        return;
+    }
+    if (room->host_id != client->user_id && strcmp(client->role, "admin") != 0) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Giang vien chu phong moi co quyen xem giam sat!\"}");
+        return;
+    }
+
+    pthread_mutex_lock(&room->room_lock);
+    cJSON *res = cJSON_CreateObject();
+    cJSON_AddNumberToObject(res, "room_id", room->room_id);
+    cJSON_AddStringToObject(res, "room_name", room->room_name);
+    cJSON_AddStringToObject(res, "host_name", room->host_name);
+    cJSON_AddStringToObject(res, "question_category", room->question_category);
+    cJSON_AddNumberToObject(res, "duration_minutes", room->duration_minutes);
+    cJSON_AddNumberToObject(res, "total_questions", room->easy_count + room->medium_count + room->hard_count);
+    cJSON_AddStringToObject(res, "status", status_to_str(room->status));
+    cJSON_AddStringToObject(res, "started_at", room->started_str);
+    cJSON_AddStringToObject(res, "ended_at", room->ended_str);
+    cJSON_AddBoolToObject(res, "scores_published", room->scores_published);
+    cJSON_AddBoolToObject(res, "details_published", room->details_published);
+
+    cJSON *arr = cJSON_CreateArray();
+    int submitted_cnt = 0;
+
+    // 1. Đưa các thí sinh đã vào phòng vào bảng trước
+    for (int i = 0; i < room->participant_count; i++) {
+        const Participant *p = &room->participants[i];
+        if (p->is_host) continue;
+        if (p->is_submitted) submitted_cnt++;
+
+        char full_name[128] = "", student_code[64] = "", class_name[64] = "";
+        const char *sql_st = "SELECT IFNULL(full_name,''), IFNULL(student_code,''), IFNULL(class_name,'') FROM students WHERE user_id = ?;";
+        sqlite3_stmt *st = NULL;
+        if (sqlite3_prepare_v2(db, sql_st, -1, &st, NULL) == SQLITE_OK) {
+            sqlite3_bind_int(st, 1, p->user_id);
+            if (sqlite3_step(st) == SQLITE_ROW) {
+                snprintf(full_name, sizeof(full_name), "%s", (const char *)sqlite3_column_text(st, 0));
+                snprintf(student_code, sizeof(student_code), "%s", (const char *)sqlite3_column_text(st, 1));
+                snprintf(class_name, sizeof(class_name), "%s", (const char *)sqlite3_column_text(st, 2));
+            }
+            sqlite3_finalize(st);
+        }
+
+        const char *exam_status = "waiting";
+        if (p->is_submitted) exam_status = "submitted";
+        else if (p->started_at > 0) exam_status = "in_progress";
+
+        cJSON *po = cJSON_CreateObject();
+        cJSON_AddNumberToObject(po, "user_id", p->user_id);
+        cJSON_AddStringToObject(po, "username", p->username);
+        cJSON_AddStringToObject(po, "full_name", strlen(full_name) > 0 ? full_name : p->username);
+        cJSON_AddStringToObject(po, "student_code", student_code);
+        cJSON_AddStringToObject(po, "class_name", class_name);
+        cJSON_AddBoolToObject(po, "online", p->sock_fd > 0);
+        cJSON_AddStringToObject(po, "exam_status", exam_status);
+        cJSON_AddBoolToObject(po, "is_submitted", p->is_submitted);
+        cJSON_AddNumberToObject(po, "score", p->score);
+        cJSON_AddNumberToObject(po, "correct_count", p->correct_count);
+        cJSON_AddNumberToObject(po, "total_questions", p->num_questions);
+        cJSON_AddNumberToObject(po, "duration_seconds", p->duration_seconds);
+        cJSON_AddNumberToObject(po, "tab_switches", p->tab_switches);
+        cJSON_AddItemToArray(arr, po);
+    }
+
+    // 2. Bổ sung các sinh viên có trong Whitelist nhưng CHƯA vào phòng
+    for (int k = 0; k < room->allowed_count; k++) {
+        const char *w_user = room->allowed_users[k];
+        int already = 0;
+        for (int i = 0; i < room->participant_count; i++) {
+            if (strcmp(room->participants[i].username, w_user) == 0) {
+                already = 1;
+                break;
+            }
+        }
+        if (already) continue;
+
+        int uid = -1;
+        char full_name[128] = "", student_code[64] = "", class_name[64] = "";
+        const char *sql_w =
+            "SELECT u.id, IFNULL(s.full_name, u.username), IFNULL(s.student_code,''), IFNULL(s.class_name,'') "
+            "FROM users u LEFT JOIN students s ON u.id = s.user_id WHERE u.username = ?;";
+        sqlite3_stmt *st = NULL;
+        if (sqlite3_prepare_v2(db, sql_w, -1, &st, NULL) == SQLITE_OK) {
+            sqlite3_bind_text(st, 1, w_user, -1, SQLITE_STATIC);
+            if (sqlite3_step(st) == SQLITE_ROW) {
+                uid = sqlite3_column_int(st, 0);
+                snprintf(full_name, sizeof(full_name), "%s", (const char *)sqlite3_column_text(st, 1));
+                snprintf(student_code, sizeof(student_code), "%s", (const char *)sqlite3_column_text(st, 2));
+                snprintf(class_name, sizeof(class_name), "%s", (const char *)sqlite3_column_text(st, 3));
+            }
+            sqlite3_finalize(st);
+        }
+
+        cJSON *po = cJSON_CreateObject();
+        cJSON_AddNumberToObject(po, "user_id", uid);
+        cJSON_AddStringToObject(po, "username", w_user);
+        cJSON_AddStringToObject(po, "full_name", strlen(full_name) > 0 ? full_name : w_user);
+        cJSON_AddStringToObject(po, "student_code", student_code);
+        cJSON_AddStringToObject(po, "class_name", class_name);
+        cJSON_AddBoolToObject(po, "online", 0);
+        cJSON_AddStringToObject(po, "exam_status", "not_joined");
+        cJSON_AddBoolToObject(po, "is_submitted", 0);
+        cJSON_AddNumberToObject(po, "score", 0);
+        cJSON_AddNumberToObject(po, "correct_count", 0);
+        cJSON_AddNumberToObject(po, "total_questions", 0);
+        cJSON_AddNumberToObject(po, "duration_seconds", 0);
+        cJSON_AddNumberToObject(po, "tab_switches", 0);
+        cJSON_AddItemToArray(arr, po);
+    }
+
+    cJSON_AddNumberToObject(res, "whitelist_count", room->allowed_count);
+    cJSON_AddNumberToObject(res, "submitted_count", submitted_cnt);
+    cJSON *wl_arr = cJSON_CreateArray();
+    for (int k = 0; k < room->allowed_count; k++) {
+        cJSON_AddItemToArray(wl_arr, cJSON_CreateString(room->allowed_users[k]));
+    }
+    cJSON_AddItemToObject(res, "allowed_users", wl_arr);
+    cJSON_AddItemToObject(res, "participants", arr);
+    pthread_mutex_unlock(&room->room_lock);
+
+    char *out = cJSON_PrintUnformatted(res);
+    send_line(client->sock_fd, "ROOM_MONITOR_OK", out);
+    free(out);
+    cJSON_Delete(res);
+}
+
+static void publish_room_flag(sqlite3 *db, ClientSession *client, const char *payload, int is_details) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_id = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    if (!cJSON_IsNumber(j_id)) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_id->valueint;
+    cJSON_Delete(root);
+
+    pthread_mutex_lock(&g_rooms_mutex);
+    ExamRoom *room = find_room_by_id(room_id);
+    pthread_mutex_unlock(&g_rooms_mutex);
+
+    if (!room) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Khong tim thay phong thi!\"}");
+        return;
+    }
+    if (room->host_id != client->user_id && strcmp(client->role, "admin") != 0) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Giang vien chu phong moi co quyen cong bo!\"}");
+        return;
+    }
+    if (room->status != ROOM_FINISHED) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Chi duoc cong bo ket qua sau khi ky thi da ket thuc!\"}");
+        return;
+    }
+
+    pthread_mutex_lock(&room->room_lock);
+    if (is_details) room->details_published = 1;
+    else room->scores_published = 1;
+
+    const char *sql = is_details
+        ? "UPDATE rooms SET details_published = 1 WHERE id = ?;"
+        : "UPDATE rooms SET scores_published = 1 WHERE id = ?;";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int(st, 1, room_id);
+        sqlite3_step(st);
+        sqlite3_finalize(st);
+    }
+
+    char msg[128];
+    snprintf(msg, sizeof(msg), "{\"room_id\":%d,\"scores_published\":%s,\"details_published\":%s}",
+             room_id, room->scores_published ? "true" : "false", room->details_published ? "true" : "false");
+
+    const char *ev_name = is_details ? "DETAILS_PUBLISHED" : "SCORES_PUBLISHED";
+    for (int i = 0; i < room->participant_count; i++) {
+        if (room->participants[i].sock_fd > 0 && !room->participants[i].is_host) {
+            send_line(room->participants[i].sock_fd, ev_name, msg);
+        }
+    }
+    pthread_mutex_unlock(&room->room_lock);
+
+    send_line(client->sock_fd, is_details ? "PUBLISH_DETAILS_OK" : "PUBLISH_SCORES_OK", msg);
+}
+
+void handle_publish_scores(sqlite3 *db, ClientSession *client, const char *payload) {
+    publish_room_flag(db, client, payload, 0);
+}
+
+void handle_publish_details(sqlite3 *db, ClientSession *client, const char *payload) {
+    publish_room_flag(db, client, payload, 1);
+}
+
+void handle_publish_results(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_id = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    if (!cJSON_IsNumber(j_id)) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_id->valueint;
+    int pub_scores = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "publish_scores"));
+    int pub_details = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "publish_details"));
+    if (pub_details) pub_scores = 1;
+    cJSON_Delete(root);
+
+    pthread_mutex_lock(&g_rooms_mutex);
+    ExamRoom *room = find_room_by_id(room_id);
+    pthread_mutex_unlock(&g_rooms_mutex);
+
+    if (!room) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Khong tim thay phong thi!\"}");
+        return;
+    }
+    if (room->host_id != client->user_id && strcmp(client->role, "admin") != 0) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Giang vien chu phong moi co quyen cong bo!\"}");
+        return;
+    }
+    if (room->status != ROOM_FINISHED) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Chi duoc cong bo ket qua sau khi ky thi da ket thuc!\"}");
+        return;
+    }
+
+    pthread_mutex_lock(&room->room_lock);
+    if (pub_scores) room->scores_published = 1;
+    if (pub_details) room->details_published = 1;
+
+    const char *sql = "UPDATE rooms SET scores_published = ?, details_published = ? WHERE id = ?;";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int(st, 1, room->scores_published);
+        sqlite3_bind_int(st, 2, room->details_published);
+        sqlite3_bind_int(st, 3, room_id);
+        sqlite3_step(st);
+        sqlite3_finalize(st);
+    }
+
+    char msg[128];
+    snprintf(msg, sizeof(msg), "{\"room_id\":%d,\"scores_published\":%s,\"details_published\":%s}",
+             room_id, room->scores_published ? "true" : "false", room->details_published ? "true" : "false");
+
+    const char *ev_name = pub_details ? "DETAILS_PUBLISHED" : "SCORES_PUBLISHED";
+    for (int i = 0; i < max_clients; i++) {
+        if (all_clients[i].sock_fd > 0 && all_clients[i].is_logged_in &&
+            all_clients[i].user_id != room->host_id &&
+            is_client_allowed_in_room(room, &all_clients[i])) {
+            send_line(all_clients[i].sock_fd, ev_name, msg);
+        }
+    }
+    pthread_mutex_unlock(&room->room_lock);
+
+    broadcast_lobby_for_room(room, all_clients, max_clients);
+    send_line(client->sock_fd, "PUBLISH_RESULTS_OK", msg);
+}
+
+void handle_end_exam(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_id = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    if (!cJSON_IsNumber(j_id)) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_id->valueint;
+    cJSON_Delete(root);
+
+    pthread_mutex_lock(&g_rooms_mutex);
+    ExamRoom *room = find_room_by_id(room_id);
+    pthread_mutex_unlock(&g_rooms_mutex);
+
+    if (!room) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Khong tim thay phong thi!\"}");
+        return;
+    }
+    if (room->host_id != client->user_id && strcmp(client->role, "admin") != 0) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Chu phong moi co quyen ket thuc ky thi!\"}");
+        return;
+    }
+    if (room->status != ROOM_IN_PROGRESS) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Phong thi khong o trang thai dang dien ra!\"}");
+        return;
+    }
+
+    finish_and_broadcast_room(db, room);
+    broadcast_lobby_for_room(room, all_clients, max_clients);
+    send_line(client->sock_fd, "END_EXAM_OK", "{\"message\":\"Da ket thuc ky thi va thu bai toan bo thi sinh!\"}");
+}
+
+void handle_close_room(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_id = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    if (!cJSON_IsNumber(j_id)) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_id->valueint;
+    cJSON_Delete(root);
+
+    pthread_mutex_lock(&g_rooms_mutex);
+    ExamRoom *room = find_room_by_id(room_id);
+    pthread_mutex_unlock(&g_rooms_mutex);
+
+    if (!room) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Khong tim thay phong thi!\"}");
+        return;
+    }
+    if (room->host_id != client->user_id && strcmp(client->role, "admin") != 0) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Chu phong moi co quyen dong phong!\"}");
+        return;
+    }
+    if (room->status == ROOM_IN_PROGRESS) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Hay ket thuc ky thi truoc khi dong phong!\"}");
+        return;
+    }
+
+    pthread_mutex_lock(&room->room_lock);
+    room->status = ROOM_CLOSED;
+    const char *sql = "UPDATE rooms SET status = 'closed' WHERE id = ?;";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int(st, 1, room_id);
+        sqlite3_step(st);
+        sqlite3_finalize(st);
+    }
+    pthread_mutex_unlock(&room->room_lock);
+
+    broadcast_lobby_for_room(room, all_clients, max_clients);
+    send_line(client->sock_fd, "CLOSE_ROOM_OK", "{\"message\":\"Da dong phong thi!\"}");
+}
+
+void handle_update_room(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_id = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    if (!cJSON_IsNumber(j_id)) {
+        send_line(client->sock_fd, "UPDATE_ROOM_ERR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_id->valueint;
+
+    pthread_mutex_lock(&g_rooms_mutex);
+    ExamRoom *room = find_room_by_id(room_id);
+    pthread_mutex_unlock(&g_rooms_mutex);
+
+    if (!room) {
+        send_line(client->sock_fd, "UPDATE_ROOM_ERR", "{\"message\":\"Khong tim thay phong thi!\"}");
+        cJSON_Delete(root);
+        return;
+    }
+    if (room->host_id != client->user_id && strcmp(client->role, "admin") != 0) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Chu phong moi co quyen chinh sua phong!\"}");
+        cJSON_Delete(root);
+        return;
+    }
+    if (room->status != ROOM_WAITING) {
+        send_line(client->sock_fd, "UPDATE_ROOM_ERR", "{\"message\":\"Chi duoc chinh sua thong tin khi phong chua bat dau thi!\"}");
+        cJSON_Delete(root);
+        return;
+    }
+
+    const char *new_name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "room_name"));
+    cJSON *j_dur = cJSON_GetObjectItemCaseSensitive(root, "duration_minutes");
+    const char *new_start = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "started_at"));
+    const char *new_end = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "ended_at"));
+    cJSON *j_allowed = cJSON_GetObjectItemCaseSensitive(root, "allowed_users");
+
+    int dur = cJSON_IsNumber(j_dur) ? j_dur->valueint : room->duration_minutes;
+    if (!new_name || strlen(new_name) < 2 || dur < 1) {
+        send_line(client->sock_fd, "UPDATE_ROOM_ERR", "{\"message\":\"Ten phong (>= 2 ky tu) hoac thoi luong khong hop le!\"}");
+        cJSON_Delete(root);
+        return;
+    }
+
+    char *allowed_json_str = cJSON_IsArray(j_allowed) ? cJSON_PrintUnformatted(j_allowed) : strdup("[]");
+
+    pthread_mutex_lock(&room->room_lock);
+    snprintf(room->room_name, sizeof(room->room_name), "%s", new_name);
+    room->duration_minutes = dur;
+
+    snprintf(room->started_str, sizeof(room->started_str), "%s", new_start ? new_start : "");
+    room->started_at = parse_datetime_str(room->started_str);
+
+    snprintf(room->ended_str, sizeof(room->ended_str), "%s", new_end ? new_end : "");
+    room->ended_at = parse_datetime_str(room->ended_str);
+
+    if (cJSON_IsArray(j_allowed)) {
+        room->allowed_count = 0;
+        int sz = cJSON_GetArraySize(j_allowed);
+        for (int k = 0; k < sz && room->allowed_count < MAX_ALLOWED_USERS; k++) {
+            const char *u = cJSON_GetStringValue(cJSON_GetArrayItem(j_allowed, k));
+            if (u && strlen(u) > 0) {
+                snprintf(room->allowed_users[room->allowed_count++], MAX_USERNAME, "%s", u);
+            }
+        }
+    }
+
+    const char *sql =
+        "UPDATE rooms SET room_name = ?, duration_minutes = ?, started_at = ?, ended_at = ?, allowed_users_json = ? "
+        "WHERE id = ?;";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, room->room_name, -1, SQLITE_STATIC);
+        sqlite3_bind_int(st, 2, room->duration_minutes);
+        sqlite3_bind_text(st, 3, room->started_str, -1, SQLITE_STATIC);
+        sqlite3_bind_text(st, 4, room->ended_str, -1, SQLITE_STATIC);
+        sqlite3_bind_text(st, 5, allowed_json_str, -1, SQLITE_STATIC);
+        sqlite3_bind_int(st, 6, room_id);
+        sqlite3_step(st);
+        sqlite3_finalize(st);
+    }
+    pthread_mutex_unlock(&room->room_lock);
+
+    free(allowed_json_str);
+    cJSON_Delete(root);
+
+    broadcast_lobby_for_room(room, all_clients, max_clients);
+    send_line(client->sock_fd, "UPDATE_ROOM_OK", "{\"message\":\"Da cap nhat thong tin phong thi!\"}");
 }

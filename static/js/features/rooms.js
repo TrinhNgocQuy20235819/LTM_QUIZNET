@@ -2,9 +2,48 @@
  * rooms.js - Quản lý danh sách phòng thi, tìm kiếm/lọc và tạo phòng thi mới
  */
 
-// Lưu danh sách sinh viên và tập username đã chọn cho Modal Tạo phòng
+// Lưu danh sách sinh viên và tập username đã chọn cho Modal Tạo/Sửa phòng
 let crAllStudents = [];
 let crSelectedUsers = new Set();
+let crEditingRoomId = null;
+
+function formatDateTimeForInput(serverDtStr) {
+  if (!serverDtStr || serverDtStr.length < 16) return '';
+  return serverDtStr.slice(0, 16).replace(' ', 'T');
+}
+
+window.openEditRoomModal = async function(monitorData) {
+  if (!monitorData) return;
+  crEditingRoomId = monitorData.room_id;
+
+  const titleEl = document.getElementById('cr-modal-title');
+  const submitBtn = document.getElementById('cr-submit-btn');
+  if (titleEl) titleEl.textContent = `✏️ Chỉnh Sửa Phòng Thi #${monitorData.room_id}`;
+  if (submitBtn) submitBtn.textContent = '💾 Lưu Thay Đổi';
+
+  document.getElementById('modal-create-room')?.classList.add('active');
+  await loadCreateRoomFormData();
+
+  document.getElementById('cr-room-name').value = monitorData.room_name || '';
+  document.getElementById('cr-duration').value = monitorData.duration_minutes || 15;
+  if (document.getElementById('cr-started-at')) {
+    document.getElementById('cr-started-at').value = formatDateTimeForInput(monitorData.started_at || '');
+  }
+  if (document.getElementById('cr-ended-at')) {
+    document.getElementById('cr-ended-at').value = formatDateTimeForInput(monitorData.ended_at || '');
+  }
+
+  // Khóa các trường cấu trúc đề khi sửa phòng
+  ['cr-category', 'cr-easy', 'cr-medium', 'cr-hard'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = true;
+  });
+
+  crSelectedUsers.clear();
+  (monitorData.allowed_users || []).forEach((u) => crSelectedUsers.add(u));
+  renderCreateRoomStudentsList();
+  updateSelectedStudentsCount();
+};
 
 function formatDateTimeForServer(dtLocalValue) {
   if (!dtLocalValue) return '';
@@ -111,6 +150,18 @@ function initRoomsTab() {
       window.showToast('Chỉ Giảng viên mới có quyền tạo phòng thi!', 'error');
       return;
     }
+    crEditingRoomId = null;
+    const titleEl = document.getElementById('cr-modal-title');
+    const submitBtn = document.getElementById('cr-submit-btn');
+    if (titleEl) titleEl.textContent = '➕ Tạo Phòng Thi Mới (Giảng Viên)';
+    if (submitBtn) submitBtn.textContent = '🚀 Khởi Tạo Phòng Thi';
+    ['cr-category', 'cr-easy', 'cr-medium', 'cr-hard'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = false;
+    });
+    document.getElementById('cr-room-name').value = '';
+    if (document.getElementById('cr-started-at')) document.getElementById('cr-started-at').value = '';
+    if (document.getElementById('cr-ended-at')) document.getElementById('cr-ended-at').value = '';
     document.getElementById('modal-create-room')?.classList.add('active');
     loadCreateRoomFormData();
   });
@@ -143,32 +194,57 @@ function initRoomsTab() {
     const allowedUsers = Array.from(crSelectedUsers);
 
     if (easy + medium + hard <= 0) {
-      alert('Vui lòng thiết lập ít nhất 1 câu hỏi!');
+      window.showToast('Vui lòng thiết lập ít nhất 1 câu hỏi!', 'warning');
       return;
     }
     if (allowedUsers.length === 0) {
-      alert('Vui lòng chọn ít nhất 1 sinh viên trong danh sách được phép thi!');
+      window.showToast('Vui lòng chọn ít nhất 1 sinh viên trong danh sách được phép thi!', 'warning');
       return;
     }
 
     try {
-      const res = await API.createRoom({
-        room_name: name,
-        question_category: category,
-        duration_minutes: duration,
-        easy_count: easy,
-        medium_count: medium,
-        hard_count: hard,
-        started_at: startedAt,
-        ended_at: endedAt,
-        allowed_users: allowedUsers
-      });
+      if (crEditingRoomId !== null) {
+        await API.updateRoom({
+          room_id: crEditingRoomId,
+          room_name: name,
+          duration_minutes: duration,
+          started_at: startedAt,
+          ended_at: endedAt,
+          allowed_users: allowedUsers
+        });
+        document.getElementById('modal-create-room')?.classList.remove('active');
+        window.showToast(`Đã cập nhật phòng thi #${crEditingRoomId}!`, 'success');
+        if (typeof renderLobbyWaitingRoom === 'function') {
+          renderLobbyWaitingRoom(crEditingRoomId, {
+            room_name: name,
+            duration_minutes: duration,
+            started_at: startedAt,
+            ended_at: endedAt
+          });
+        }
+        if (typeof loadHostRoomMonitor === 'function') {
+          loadHostRoomMonitor(crEditingRoomId);
+        }
+        crEditingRoomId = null;
+      } else {
+        const res = await API.createRoom({
+          room_name: name,
+          question_category: category,
+          duration_minutes: duration,
+          easy_count: easy,
+          medium_count: medium,
+          hard_count: hard,
+          started_at: startedAt,
+          ended_at: endedAt,
+          allowed_users: allowedUsers
+        });
 
-      document.getElementById('modal-create-room')?.classList.remove('active');
-      window.showToast(`Đã tạo phòng thi: #${res.room_code}`, 'success');
-      joinRoom(res.room_code);
+        document.getElementById('modal-create-room')?.classList.remove('active');
+        window.showToast(`Đã tạo phòng thi: #${res.room_code}`, 'success');
+        joinRoom(res.room_code);
+      }
     } catch (err) {
-      alert('Lỗi tạo phòng: ' + err.message);
+      window.showToast((crEditingRoomId !== null ? 'Lỗi cập nhật phòng: ' : 'Lỗi tạo phòng: ') + err.message, 'error');
     }
   });
 
@@ -225,10 +301,23 @@ function renderRoomsList(rooms) {
       actionBtn = `<button class="btn btn-primary" onclick="joinRoom('${code}')">${isTeacher ? '🎛️ Vào Quản Lý Phòng' : '🚀 Tham Gia Phòng Thi'}</button>`;
     } else if (room.status === 'in_progress') {
       statusPill = `<span class="status-pill status-in_progress">🟢 Đang diễn ra</span>`;
-      actionBtn = `<button class="btn btn-secondary" onclick="joinRoom('${code}')">⚡ Vào Phòng Thi</button>`;
-    } else {
+      if (!isTeacher && room.my_submitted) {
+        actionBtn = `<button class="btn btn-secondary" onclick="viewMySubmittedRoomResult('${code}')">📊 Đã Nộp — Xem Kết Quả</button>`;
+      } else {
+        actionBtn = `<button class="btn btn-secondary" onclick="joinRoom('${code}')">${isTeacher ? '🎛️ Giám Sát Phòng Thi' : '⚡ Vào Phòng Thi'}</button>`;
+      }
+    } else if (room.status === 'finished') {
       statusPill = `<span class="status-pill status-finished">🔴 Đã kết thúc</span>`;
-      actionBtn = `<button class="btn btn-secondary" onclick="viewFinishedRoomResults('${code}')">🏆 Xem Kết Quả &amp; Xếp Hạng</button>`;
+      if (isTeacher) {
+        actionBtn = `<button class="btn btn-primary" onclick="joinRoom('${code}')">🎛️ Quản Lý &amp; Công Bố</button>`;
+      } else {
+        actionBtn = `<button class="btn btn-secondary" onclick="viewMySubmittedRoomResult('${code}')">📊 Xem Kết Quả</button>`;
+      }
+    } else {
+      statusPill = `<span class="status-pill" style="background:rgba(100,116,139,0.18); color:var(--text-muted);">🔒 Đã đóng</span>`;
+      actionBtn = isTeacher
+        ? `<button class="btn btn-secondary" onclick="viewFinishedRoomResults('${code}')">🏆 Xem Bảng Điểm</button>`
+        : `<button class="btn btn-secondary" disabled>🔒 Phòng Đã Đóng</button>`;
     }
 
     const totalQuestions = room.total_questions ?? room.num_questions ?? 0;
@@ -291,13 +380,13 @@ function renderRoomsList(rooms) {
 }
 
 window.handleDeleteRoom = async function(roomCode) {
-  if (!confirm(`Bạn có chắc chắn muốn xóa phòng thi #${roomCode} không?`)) return;
+  if (!(await window.showConfirm(`Bạn có chắc chắn muốn xóa phòng thi #${roomCode} không?`, { okText: 'Xóa', danger: true }))) return;
   try {
     await API.deleteRoom(roomCode);
     window.showToast(`Đã xóa phòng thi #${roomCode}`, 'success');
     loadRoomsREST();
   } catch (err) {
-    alert(err.message);
+    window.showToast(err.message, 'error');
   }
 };
 

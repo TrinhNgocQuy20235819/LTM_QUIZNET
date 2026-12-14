@@ -130,6 +130,77 @@ const API = {
     );
   },
 
+  async getRoomMonitor(roomId) {
+    return await WSBridge.request(
+      'GET_ROOM_MONITOR',
+      { room_id: Number(roomId) },
+      ['ROOM_MONITOR_OK']
+    );
+  },
+
+  async publishRoomScores(roomId) {
+    return await WSBridge.request(
+      'PUBLISH_SCORES',
+      { room_id: Number(roomId) },
+      ['PUBLISH_SCORES_OK']
+    );
+  },
+
+  async publishRoomDetails(roomId) {
+    return await WSBridge.request(
+      'PUBLISH_DETAILS',
+      { room_id: Number(roomId) },
+      ['PUBLISH_DETAILS_OK']
+    );
+  },
+
+  async publishResults(roomId, publishScores = true, publishDetails = false) {
+    return await WSBridge.request(
+      'PUBLISH_RESULTS',
+      {
+        room_id: Number(roomId),
+        publish_scores: Boolean(publishScores),
+        publish_details: Boolean(publishDetails)
+      },
+      ['PUBLISH_RESULTS_OK']
+    );
+  },
+
+  async endExam(roomId) {
+    return await WSBridge.request(
+      'END_EXAM',
+      { room_id: Number(roomId) },
+      ['END_EXAM_OK']
+    );
+  },
+
+  async closeRoom(roomId) {
+    return await WSBridge.request(
+      'CLOSE_ROOM',
+      { room_id: Number(roomId) },
+      ['CLOSE_ROOM_OK']
+    );
+  },
+
+  async updateRoom(roomData) {
+    return await WSBridge.request(
+      'UPDATE_ROOM',
+      roomData,
+      ['UPDATE_ROOM_OK'],
+      ['UPDATE_ROOM_ERR']
+    );
+  },
+
+  async getMyRoomResult(roomId, userId = null) {
+    const payload = { room_id: Number(roomId) };
+    if (userId !== null && userId !== undefined) payload.user_id = Number(userId);
+    return await WSBridge.request(
+      'GET_MY_ROOM_RESULT',
+      payload,
+      ['MY_ROOM_RESULT_OK']
+    );
+  },
+
   // ================= 4. CHẾ ĐỘ LUYỆN TẬP =================
   async startPractice(practiceConfig) {
     // Tạo phòng luyện tập riêng tư + vào phòng + bắt đầu lấy đề

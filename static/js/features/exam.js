@@ -290,7 +290,7 @@ class ExamEngine {
       if (unAns > 0) {
         confirmMsg += `\n⚠️ Chú ý: Còn ${unAns} câu bạn chưa trả lời!`;
       }
-      if (!confirm(confirmMsg)) {
+      if (!(await window.showConfirm(confirmMsg, { okText: 'Nộp bài' }))) {
         return;
       }
     }
@@ -305,11 +305,11 @@ class ExamEngine {
 
     if (this.mode === 'room') {
       // Chế độ phòng thi mạng: Gửi kết quả qua WebSocket
-      if (window.wsClient) {
-        window.wsClient.submitExam(this.answers);
-      }
-      if (window.showToast) {
-        window.showToast('Đã nộp bài thành công! Đang chờ kết quả từ Server...', 'success');
+      const ok = window.wsClient ? await window.wsClient.submitExam(this.answers) : false;
+      if (!ok) {
+        this.isSubmitted = false;
+      } else if (window.showToast) {
+        window.showToast('Đã nộp bài thành công!', 'success');
       }
     } else {
       // Chế độ luyện tập: Gửi REST API và nhận kết quả chi tiết tức thì
@@ -326,7 +326,7 @@ class ExamEngine {
           this.showPracticeResultModal(result);
         }
       } catch (err) {
-        alert('Lỗi nộp bài luyện tập: ' + err.message);
+        window.showToast('Lỗi nộp bài luyện tập: ' + err.message, 'error');
       }
     }
   }
@@ -356,3 +356,13 @@ class ExamEngine {
 
 // Khởi tạo instance toàn cục
 const examEngine = new ExamEngine();
+
+// Phát hiện chuyển tab khi đang làm bài thi phòng
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && examEngine.mode === 'room' && !examEngine.isSubmitted && examEngine.roomCode) {
+    const viewExam = document.getElementById('view-exam');
+    if (viewExam && viewExam.classList.contains('active') && window.wsClient) {
+      window.wsClient.sendCmd('TAB_SWITCH', { room_id: Number(examEngine.roomCode) });
+    }
+  }
+});

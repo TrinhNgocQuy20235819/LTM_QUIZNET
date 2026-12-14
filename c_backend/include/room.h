@@ -14,6 +14,7 @@
 #define ROOM_WAITING      0
 #define ROOM_IN_PROGRESS  1
 #define ROOM_FINISHED     2
+#define ROOM_CLOSED       3
 
 
 typedef struct {
@@ -61,7 +62,9 @@ typedef struct {
     char allowed_users[MAX_ALLOWED_USERS][MAX_USERNAME];
     int allowed_count;
     int is_public;
-
+    int scores_published;        // 0: chưa công bố điểm, 1: đã công bố điểm
+    int details_published;       // 0: chưa công bố bài làm, 1: đã công bố chi tiết đáp án
+    
     Participant participants[MAX_PARTICIPANTS];
     int participant_count;
     pthread_mutex_t room_lock;
@@ -127,5 +130,47 @@ extern ExamRoom g_rooms[MAX_ROOMS];
 extern int g_room_count;
 extern pthread_mutex_t g_rooms_mutex;
 ExamRoom *find_room_by_id(int room_id);
+
+/**
+ * Lấy thông tin chung phòng thi và bảng chi tiết thí sinh cho Giảng viên.
+ * CMD: GET_ROOM_MONITOR|{"room_id":1}
+ */
+void handle_get_room_monitor(sqlite3 *db, ClientSession *client, const char *payload);
+
+/**
+ * Giảng viên công bố điểm thi cho toàn bộ thí sinh trong phòng.
+ * CMD: PUBLISH_SCORES|{"room_id":1}
+ */
+void handle_publish_scores(sqlite3 *db, ClientSession *client, const char *payload);
+
+/**
+ * Giảng viên công bố chi tiết bài làm & đáp án cho thí sinh trong phòng.
+ * CMD: PUBLISH_DETAILS|{"room_id":1}
+ */
+void handle_publish_details(sqlite3 *db, ClientSession *client, const char *payload);
+
+/**
+ * Giảng viên công bố kết quả (điểm thi và tùy chọn kèm chi tiết bài làm).
+ * CMD: PUBLISH_RESULTS|{"room_id":1,"publish_scores":true,"publish_details":false}
+ */
+void handle_publish_results(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
+
+/**
+ * Giảng viên kết thúc kỳ thi thủ công (chuyển sang `finished`, tự thu & chấm bài).
+ * CMD: END_EXAM|{"room_id":1}
+ */
+void handle_end_exam(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
+
+/**
+ * Giảng viên đóng hẳn phòng thi (chuyển sang `closed`, thí sinh không thể vào nữa).
+ * CMD: CLOSE_ROOM|{"room_id":1}
+ */
+void handle_close_room(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
+
+/**
+ * Giảng viên chỉnh sửa thông tin phòng thi khi phòng đang ở trạng thái `waiting`.
+ * CMD: UPDATE_ROOM|{"room_id":1,"room_name":"Ten moi","duration_minutes":20,"started_at":"","ended_at":"","allowed_users":["sinhvien1"]}
+ */
+void handle_update_room(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload);
 
 #endif

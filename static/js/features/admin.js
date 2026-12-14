@@ -19,7 +19,7 @@ function initAdminTab() {
       window.showToast(res.message || 'Đã tạo tài khoản thành công!', 'success');
       loadAdminDashboard();
     } catch (err) {
-      alert(err.message);
+      window.showToast(err.message, 'error');
     }
   });
 
@@ -29,12 +29,12 @@ function initAdminTab() {
       window.showToast(res.message || 'Đã sao lưu CSDL thành công!', 'success');
       loadAdminDashboard();
     } catch (err) {
-      alert(err.message);
+      window.showToast(err.message, 'error');
     }
   });
 
   document.getElementById('btn-admin-reset-db')?.addEventListener('click', async () => {
-    if (!confirm('⚠️ CẢNH BÁO: Bạn có chắc chắn muốn KHÔI PHỤC CSDL VỀ MẶC ĐỊNH BAN ĐẦU không?\n\n- Hệ thống sẽ tự động tạo 1 bản sao lưu an toàn trước khi reset.\n- Toàn bộ câu hỏi gốc (30 câu) và các tài khoản mặc định sẽ được tái tạo sạch sẽ.')) {
+    if (!(await window.showConfirm('⚠️ CẢNH BÁO: Bạn có chắc chắn muốn KHÔI PHỤC CSDL VỀ MẶC ĐỊNH BAN ĐẦU không?\n\n- Hệ thống sẽ tự động tạo 1 bản sao lưu an toàn trước khi reset.\n- Toàn bộ câu hỏi gốc (30 câu) và các tài khoản mặc định sẽ được tái tạo sạch sẽ.', { okText: 'Khôi phục mặc định', danger: true }))) {
       return;
     }
     try {
@@ -42,7 +42,7 @@ function initAdminTab() {
       window.showToast(res.message || 'Đã khôi phục CSDL về mặc định!', 'success');
       loadAdminDashboard();
     } catch (err) {
-      alert(err.message);
+      window.showToast(err.message, 'error');
     }
   });
 }
@@ -98,7 +98,7 @@ function renderAdminDbStatus(status) {
 }
 
 window.handleAdminRestoreDb = async function(filename) {
-  if (!confirm(`Bạn có chắc chắn muốn KHÔI PHỤC toàn bộ Cơ sở dữ liệu từ bản sao lưu "${filename}" không?`)) {
+  if (!(await window.showConfirm(`Bạn có chắc chắn muốn KHÔI PHỤC toàn bộ Cơ sở dữ liệu từ bản sao lưu "${filename}" không?`, { okText: 'Khôi phục', danger: true }))) {
     return;
   }
   try {
@@ -106,7 +106,7 @@ window.handleAdminRestoreDb = async function(filename) {
     window.showToast(res.message || 'Khôi phục CSDL thành công!', 'success');
     loadAdminDashboard();
   } catch (err) {
-    alert(err.message);
+    window.showToast(err.message, 'error');
   }
 };
 
@@ -158,18 +158,18 @@ window.handleAdminChangeRole = async function(userId, newRole) {
     window.showToast(`${res.message} (-> ${roleVN})`, 'success');
     loadAdminDashboard();
   } catch (err) {
-    alert(err.message);
+    window.showToast(err.message, 'error');
     loadAdminDashboard();
   }
 };
 
 window.handleAdminDeleteUser = async function(userId, username) {
-  if (!confirm(`Bạn có chắc chắn muốn xóa tài khoản "${username}" không?`)) return;
+  if (!(await window.showConfirm(`Bạn có chắc chắn muốn xóa tài khoản "${username}" không?`, { okText: 'Xóa tài khoản', danger: true }))) return;
   try {
     const res = await API.adminDeleteUser(userId);
     window.showToast(res.message || 'Đã xóa tài khoản!', 'success');
     loadAdminDashboard();
   } catch (err) {
-    alert(err.message);
+    window.showToast(err.message, 'error');
   }
 };

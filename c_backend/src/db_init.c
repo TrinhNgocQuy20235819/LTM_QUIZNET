@@ -79,6 +79,8 @@ void init_database_schema(sqlite3 *db) {
         "  status TEXT NOT NULL DEFAULT 'waiting',"
         "  allowed_users_json TEXT DEFAULT '[]',"
         "  is_public BOOLEAN DEFAULT 0,"
+        "  scores_published BOOLEAN DEFAULT 0,"
+        "  details_published BOOLEAN DEFAULT 0,"
         "  created_at TIMESTAMP DEFAULT (datetime('now', 'localtime')),"
         "  started_at TIMESTAMP,"
         "  ended_at TIMESTAMP,"
@@ -131,6 +133,12 @@ void init_database_schema(sqlite3 *db) {
 
     if (!column_exists(db, "questions", "is_active"))
         sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1;", NULL, NULL, NULL);
+
+    if (!column_exists(db, "rooms", "scores_published"))
+        sqlite3_exec(db, "ALTER TABLE rooms ADD COLUMN scores_published BOOLEAN DEFAULT 0;", NULL, NULL, NULL);
+
+    if (!column_exists(db, "rooms", "details_published"))
+        sqlite3_exec(db, "ALTER TABLE rooms ADD COLUMN details_published BOOLEAN DEFAULT 0;", NULL, NULL, NULL);
 
     // 5. Nạp sẵn các tài khoản mẫu & hồ sơ sinh viên mẫu
     const char *seed_users_sql =

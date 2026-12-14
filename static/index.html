@@ -907,6 +907,7 @@
     <div class="modal-dialog" style="max-width: 480px;">
       <div class="modal-header">
         <h3 id="auth-modal-title">🔐 Đăng Nhập Hệ Thống QuizNet Pro</h3>
+        <button type="button" class="modal-close-btn" id="btn-close-auth-modal" style="display:none;">&times;</button>
       </div>
       <div class="modal-body">
         <!-- Chuyển đổi tab Đăng nhập / Đăng ký -->
@@ -936,13 +937,33 @@
             <label class="form-label" for="reg-fullname">Họ và tên Sinh viên *</label>
             <input type="text" class="form-control" id="reg-fullname" required placeholder="Ví dụ: Nguyễn Văn B">
           </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.5rem;">
+            <div class="form-group">
+              <label class="form-label" for="reg-student-code">MSSV</label>
+              <input type="text" class="form-control" id="reg-student-code" placeholder="VD: B21DCCN001">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="reg-class-name">Lớp</label>
+              <input type="text" class="form-control" id="reg-class-name" placeholder="VD: D21CQCN01">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="reg-course">Khóa</label>
+              <input type="text" class="form-control" id="reg-course" placeholder="VD: K21">
+            </div>
+          </div>
           <div class="form-group">
             <label class="form-label" for="reg-username">Tên đăng nhập *</label>
             <input type="text" class="form-control" id="reg-username" required placeholder="Từ 2 ký tự trở lên">
           </div>
-          <div class="form-group">
-            <label class="form-label" for="reg-password">Mật khẩu *</label>
-            <input type="password" class="form-control" id="reg-password" required placeholder="Từ 3 ký tự trở lên">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+            <div class="form-group">
+              <label class="form-label" for="reg-password">Mật khẩu *</label>
+              <input type="password" class="form-control" id="reg-password" required placeholder="Từ 3 ký tự trở lên">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="reg-confirm-password">Nhập lại mật khẩu *</label>
+              <input type="password" class="form-control" id="reg-confirm-password" required placeholder="Nhập lại mật khẩu">
+            </div>
           </div>
           <button type="submit" class="btn btn-success" style="width:100%; margin-top:0.5rem;">
             ✨ Đăng Ký Tài Khoản Sinh Viên

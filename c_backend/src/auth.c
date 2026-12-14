@@ -93,7 +93,11 @@ void handle_login(sqlite3 *db, ClientSession *client, ClientSession all_clients[
         return;
     }
 
-    const char *sql = "SELECT id, username, role FROM users WHERE username = ? AND password_hash = ?;";
+    const char *sql =
+        "SELECT u.id, u.username, u.role, IFNULL(s.full_name, u.username) "
+        "FROM users u "
+        "LEFT JOIN students s ON u.id = s.user_id "
+        "WHERE u.username = ? AND u.password_hash = ?;";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
         send_line(client->sock_fd, "LOGIN_ERR", "{\"message\":\"Loi truy van CSDL\"}");
@@ -108,6 +112,7 @@ void handle_login(sqlite3 *db, ClientSession *client, ClientSession all_clients[
         int uid = sqlite3_column_int(stmt, 0);
         const char *uname = (const char *)sqlite3_column_text(stmt, 1);
         const char *urole = (const char *)sqlite3_column_text(stmt, 2);
+        const char *fname = (const char *)sqlite3_column_text(stmt, 3);
 
         // Kiểm tra & đá phiên cũ nếu tài khoản này đang online ở socket khác
         for (int i = 0; i < max_clients; i++) {
@@ -133,6 +138,7 @@ void handle_login(sqlite3 *db, ClientSession *client, ClientSession all_clients[
         cJSON *res = cJSON_CreateObject();
         cJSON_AddStringToObject(res, "username", client->username);
         cJSON_AddStringToObject(res, "role", client->role);
+        cJSON_AddStringToObject(res, "full_name", fname ? fname : client->username);
         cJSON_AddStringToObject(res, "ip", client->ip_addr);
         cJSON_AddNumberToObject(res, "port", client->port);
 

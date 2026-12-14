@@ -92,7 +92,8 @@ void handle_get_history_detail(sqlite3 *db, ClientSession *client, const char *p
 
     const char *sql =
         "SELECT p.id, r.room_name, p.score, p.correct_count, p.wrong_count, p.unanswered_count, "
-        "       p.total_questions, p.duration_seconds, p.question_ids_json, p.answers_json "
+        "       p.total_questions, p.duration_seconds, p.question_ids_json, p.answers_json, "
+        "       r.room_type, IFNULL(r.details_published, 0) "
         "FROM participants p "
         "JOIN rooms r ON p.room_id = r.id "
         "WHERE p.id = ? AND p.user_id = ? AND p.is_submitted = 1;";
@@ -104,6 +105,13 @@ void handle_get_history_detail(sqlite3 *db, ClientSession *client, const char *p
     sqlite3_bind_int(stmt, 2, client->user_id);
 
     if (sqlite3_step(stmt) == SQLITE_ROW) {
+        const char *rtype = (const char *)sqlite3_column_text(stmt, 10);
+        int details_pub = sqlite3_column_int(stmt, 11);
+        if (rtype && strcmp(rtype, "exam") == 0 && details_pub == 0) {
+            sqlite3_finalize(stmt);
+            send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Giang vien chua cong bo chi tiet bai lam!\"}");
+            return;
+        }
         cJSON *res = cJSON_CreateObject();
         cJSON_AddNumberToObject(res, "participant_id", sqlite3_column_int(stmt, 0));
         cJSON_AddStringToObject(res, "room_name", (const char *)sqlite3_column_text(stmt, 1));

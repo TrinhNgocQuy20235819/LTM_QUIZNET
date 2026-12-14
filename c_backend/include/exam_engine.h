@@ -34,4 +34,11 @@ void handle_get_room_results(sqlite3 *db, ClientSession *client, const char *pay
  */
 void handle_tab_switch(sqlite3 *db, ClientSession *client, const char *payload);
 
+/**
+ * Lấy kết quả bài thi cá nhân trong phòng (ẩn điểm/chi tiết nếu Giảng viên chưa công bố).
+ * Giảng viên chủ phòng có thể truyền thêm "user_id" để xem chi tiết bài làm của từng thí sinh.
+ * CMD: GET_MY_ROOM_RESULT|{"room_id":1}
+ */
+void handle_get_my_room_result(sqlite3 *db, ClientSession *client, const char *payload);
+
 #endif

@@ -279,20 +279,43 @@ void handle_submit_exam(sqlite3 *db, ClientSession *client, const char *payload)
 
     cJSON *details = grade_single_participant(db, room, p);
 
+    int can_show_scores = (strcmp(room->room_type, "practice") == 0 || room->scores_published);
+    int can_show_details = (strcmp(room->room_type, "practice") == 0 || room->details_published);
+
     cJSON *res = cJSON_CreateObject();
     cJSON_AddNumberToObject(res, "room_id", room->room_id);
-    cJSON_AddNumberToObject(res, "score", p->score);
-    cJSON_AddNumberToObject(res, "correct_count", p->correct_count);
-    cJSON_AddNumberToObject(res, "wrong_count", p->wrong_count);
-    cJSON_AddNumberToObject(res, "unanswered_count", p->unanswered_count);
+    cJSON_AddStringToObject(res, "room_name", room->room_name);
     cJSON_AddNumberToObject(res, "total_questions", p->num_questions);
+    cJSON_AddNumberToObject(res, "answered_count", p->num_questions - p->unanswered_count);
+    cJSON_AddNumberToObject(res, "unanswered_count", p->unanswered_count);
     cJSON_AddNumberToObject(res, "duration_seconds", p->duration_seconds);
-    cJSON_AddItemToObject(res, "details", details);
+    cJSON_AddBoolToObject(res, "scores_published", can_show_scores);
+    cJSON_AddBoolToObject(res, "details_published", can_show_details);
+
+    if (can_show_scores) {
+        cJSON_AddNumberToObject(res, "score", p->score);
+        cJSON_AddNumberToObject(res, "correct_count", p->correct_count);
+        cJSON_AddNumberToObject(res, "wrong_count", p->wrong_count);
+    }
+    if (can_show_details) {
+        cJSON_AddItemToObject(res, "details", details);
+    } else {
+        cJSON_Delete(details);
+    }
 
     char *res_str = cJSON_PrintUnformatted(res);
     send_line(client->sock_fd, "SUBMIT_EXAM_OK", res_str);
     free(res_str);
     cJSON_Delete(res);
+
+    // Thông báo real-time cho Giảng viên đang mở Trang quản lý phòng thi
+    for (int i = 0; i < room->participant_count; i++) {
+        if (room->participants[i].is_host && room->participants[i].sock_fd > 0) {
+            char notif[160];
+            snprintf(notif, sizeof(notif), "{\"room_id\":%d,\"username\":\"%s\"}", room->room_id, client->username);
+            send_line(room->participants[i].sock_fd, "NEW_SUBMISSION", notif);
+        }
+    }
 
     // Nếu là phòng luyện tập cá nhân -> đánh dấu hoàn thành phòng luôn
     if (strcmp(room->room_type, "practice") == 0) {
@@ -485,4 +508,129 @@ void handle_tab_switch(sqlite3 *db, ClientSession *client, const char *payload) 
     char log_det[128];
     snprintf(log_det, sizeof(log_det), "RoomID=%d | TabSwitchCount=%d", room_id, count);
     log_network_event(db, client, "TAB_SWITCH", "WARN", log_det);
+}
+
+void handle_get_my_room_result(sqlite3 *db, ClientSession *client, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(payload);
+    cJSON *j_rid = root ? cJSON_GetObjectItemCaseSensitive(root, "room_id") : NULL;
+    cJSON *j_uid = root ? cJSON_GetObjectItemCaseSensitive(root, "user_id") : NULL;
+    if (!cJSON_IsNumber(j_rid)) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Thieu room_id hop le!\"}");
+        if (root) cJSON_Delete(root);
+        return;
+    }
+    int room_id = j_rid->valueint;
+    int req_uid = cJSON_IsNumber(j_uid) ? j_uid->valueint : client->user_id;
+    if (root) cJSON_Delete(root);
+
+    const char *sql =
+        "SELECT r.room_name, r.host_id, r.room_type, IFNULL(r.scores_published, 0), IFNULL(r.details_published, 0), "
+        "       p.score, p.correct_count, p.wrong_count, p.unanswered_count, p.total_questions, p.duration_seconds, "
+        "       p.question_ids_json, p.answers_json, u.username "
+        "FROM participants p "
+        "JOIN rooms r ON p.room_id = r.id "
+        "JOIN users u ON p.user_id = u.id "
+        "WHERE p.room_id = ? AND p.user_id = ? AND p.is_submitted = 1;";
+
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) return;
+    sqlite3_bind_int(stmt, 1, room_id);
+    sqlite3_bind_int(stmt, 2, req_uid);
+
+    if (sqlite3_step(stmt) != SQLITE_ROW) {
+        sqlite3_finalize(stmt);
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Chua co du lieu bai nop trong phong nay!\"}");
+        return;
+    }
+
+    int host_id = sqlite3_column_int(stmt, 1);
+    int is_host_or_admin = (host_id == client->user_id || strcmp(client->role, "admin") == 0);
+    if (req_uid != client->user_id && !is_host_or_admin) {
+        sqlite3_finalize(stmt);
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Khong co quyen xem bai thi cua nguoi khac!\"}");
+        return;
+    }
+
+    const char *room_name = (const char *)sqlite3_column_text(stmt, 0);
+    const char *rtype = (const char *)sqlite3_column_text(stmt, 2);
+    int scores_pub = (is_host_or_admin || strcmp(rtype, "practice") == 0 || sqlite3_column_int(stmt, 3) == 1);
+    int details_pub = (is_host_or_admin || strcmp(rtype, "practice") == 0 || sqlite3_column_int(stmt, 4) == 1);
+
+    int total_q = sqlite3_column_int(stmt, 9);
+    int unans = sqlite3_column_int(stmt, 8);
+
+    cJSON *res = cJSON_CreateObject();
+    cJSON_AddNumberToObject(res, "room_id", room_id);
+    cJSON_AddStringToObject(res, "room_name", room_name ? room_name : "");
+    cJSON_AddStringToObject(res, "username", (const char *)sqlite3_column_text(stmt, 13));
+    cJSON_AddNumberToObject(res, "total_questions", total_q);
+    cJSON_AddNumberToObject(res, "answered_count", total_q - unans);
+    cJSON_AddNumberToObject(res, "unanswered_count", unans);
+    cJSON_AddNumberToObject(res, "duration_seconds", sqlite3_column_int(stmt, 10));
+    cJSON_AddBoolToObject(res, "scores_published", scores_pub);
+    cJSON_AddBoolToObject(res, "details_published", details_pub);
+
+    if (scores_pub) {
+        cJSON_AddNumberToObject(res, "score", sqlite3_column_double(stmt, 5));
+        cJSON_AddNumberToObject(res, "correct_count", sqlite3_column_int(stmt, 6));
+        cJSON_AddNumberToObject(res, "wrong_count", sqlite3_column_int(stmt, 7));
+    }
+
+    if (details_pub) {
+        cJSON *qids_arr = cJSON_Parse((const char *)sqlite3_column_text(stmt, 11));
+        cJSON *ans_obj = cJSON_Parse((const char *)sqlite3_column_text(stmt, 12));
+        cJSON *details = cJSON_CreateArray();
+
+        if (cJSON_IsArray(qids_arr)) {
+            const char *sql_q =
+                "SELECT id, content, option_a, option_b, option_c, option_d, correct_answer, difficulty, category, IFNULL(explanation, '') "
+                "FROM questions WHERE id = ?;";
+            sqlite3_stmt *st_q = NULL;
+            if (sqlite3_prepare_v2(db, sql_q, -1, &st_q, NULL) == SQLITE_OK) {
+                int n = cJSON_GetArraySize(qids_arr);
+                for (int i = 0; i < n; i++) {
+                    int qid = cJSON_GetArrayItem(qids_arr, i)->valueint;
+                    sqlite3_reset(st_q);
+                    sqlite3_bind_int(st_q, 1, qid);
+                    if (sqlite3_step(st_q) == SQLITE_ROW) {
+                        char qid_key[16];
+                        snprintf(qid_key, sizeof(qid_key), "%d", qid);
+                        const char *u_ans = ans_obj ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ans_obj, qid_key)) : NULL;
+                        const char *c_ans = (const char *)sqlite3_column_text(st_q, 6);
+                        int is_ok = (u_ans && c_ans && toupper((unsigned char)u_ans[0]) == toupper((unsigned char)c_ans[0])) ? 1 : 0;
+
+                        cJSON *item = cJSON_CreateObject();
+                        cJSON_AddNumberToObject(item, "question_id", qid);
+                        cJSON_AddStringToObject(item, "content", (const char *)sqlite3_column_text(st_q, 1));
+                        cJSON_AddStringToObject(item, "option_a", (const char *)sqlite3_column_text(st_q, 2));
+                        cJSON_AddStringToObject(item, "option_b", (const char *)sqlite3_column_text(st_q, 3));
+                        cJSON_AddStringToObject(item, "option_c", (const char *)sqlite3_column_text(st_q, 4));
+                        cJSON_AddStringToObject(item, "option_d", (const char *)sqlite3_column_text(st_q, 5));
+                        cJSON_AddStringToObject(item, "user_answer", u_ans ? u_ans : "");
+                        cJSON_AddStringToObject(item, "correct_answer", c_ans ? c_ans : "");
+                        cJSON_AddBoolToObject(item, "is_correct", is_ok);
+                        cJSON_AddStringToObject(item, "difficulty", (const char *)sqlite3_column_text(st_q, 7));
+                        cJSON_AddStringToObject(item, "category", (const char *)sqlite3_column_text(st_q, 8));
+                        cJSON_AddStringToObject(item, "explanation", (const char *)sqlite3_column_text(st_q, 9));
+                        cJSON_AddItemToArray(details, item);
+                    }
+                }
+                sqlite3_finalize(st_q);
+            }
+        }
+        if (qids_arr) cJSON_Delete(qids_arr);
+        if (ans_obj) cJSON_Delete(ans_obj);
+        cJSON_AddItemToObject(res, "details", details);
+    }
+
+    sqlite3_finalize(stmt);
+    char *out = cJSON_PrintUnformatted(res);
+    send_line(client->sock_fd, "MY_ROOM_RESULT_OK", out);
+    free(out);
+    cJSON_Delete(res);
 }

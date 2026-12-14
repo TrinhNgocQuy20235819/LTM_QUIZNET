@@ -107,6 +107,8 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_update_answer(g_db, client, payload);
     } else if (strcmp(cmd, "SUBMIT_EXAM") == 0) {
         handle_submit_exam(g_db, client, payload);
+    } else if (strcmp(cmd, "GET_MY_ROOM_RESULT") == 0) {
+        handle_get_my_room_result(g_db, client, payload);
     } else if (strcmp(cmd, "GET_ROOM_RESULTS") == 0) {
         handle_get_room_results(g_db, client, payload);
     } else if (strcmp(cmd, "TAB_SWITCH") == 0) {

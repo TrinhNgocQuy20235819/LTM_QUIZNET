@@ -181,7 +181,7 @@ function initRoomsTab() {
 }
 
 async function loadRoomsREST() {
-  const res = await API.getRooms();
+  const res = await API.getRooms('exam');
   window.appState.allRooms = res.rooms || [];
   renderRoomsList(window.appState.allRooms);
 }
@@ -231,9 +231,10 @@ function renderRoomsList(rooms) {
       actionBtn = `<button class="btn btn-secondary" onclick="viewFinishedRoomResults('${code}')">🏆 Xem Kết Quả &amp; Xếp Hạng</button>`;
     }
 
-    const deleteBtn = isTeacher
-      ? `<button class="btn btn-danger btn-sm" onclick="handleDeleteRoom('${code}')" title="Xóa phòng thi này">🗑️</button>`
-      : '';
+    const totalQuestions = room.total_questions ?? room.num_questions ?? 0;
+    const categoryLabel = (!room.question_category || room.question_category === 'all')
+      ? 'Tất cả chủ đề'
+      : room.question_category;
 
     return `
       <div class="room-card">
@@ -241,7 +242,9 @@ function renderRoomsList(rooms) {
           <div class="room-card-header">
             <div>
               <h3 class="room-card-title">${escapeHtml(room.room_name)}</h3>
-              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.2rem;">Giảng viên: <strong style="color: #fff;">${escapeHtml(room.host_name)}</strong></div>
+              <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.2rem;">
+                Giảng viên: <strong style="color: var(--text-primary);">${escapeHtml(room.host_name || '--')}</strong>
+              </div>
             </div>
             <div class="room-code-badge" onclick="copyRoomCode('${code}')" title="Bấm để sao chép mã">
               <span>#${code}</span> 📋
@@ -250,7 +253,7 @@ function renderRoomsList(rooms) {
 
           <div style="margin-bottom: 0.75rem; display:flex; justify-content:space-between; align-items:center;">
             ${statusPill}
-            <span style="font-size:0.75rem; color:#34d399;">🎲 Đề random riêng/SV</span>
+            <span style="font-size:0.75rem; color:#10b981; font-weight:600;">🎲 Đề random riêng/SV</span>
           </div>
 
           <div class="room-meta-grid">
@@ -260,26 +263,27 @@ function renderRoomsList(rooms) {
             </div>
             <div class="meta-item">
               <span class="meta-label">Số câu hỏi/đề</span>
-              <span class="meta-value">📝 ${room.num_questions} câu</span>
+              <span class="meta-value">📝 ${totalQuestions} câu</span>
             </div>
             <div class="meta-item">
               <span class="meta-label">Tham gia</span>
-              <span class="meta-value">👥 ${room.participant_count} người</span>
+              <span class="meta-value">👥 ${room.participant_count ?? 0} người</span>
             </div>
             <div class="meta-item">
-              <span class="meta-label">Cấu trúc đề</span>
-              <span class="meta-value">
-                <span style="color:#34d399">${room.easy_count}D</span> / 
-                <span style="color:#fbbf24">${room.medium_count}TB</span> / 
-                <span style="color:#f87171">${room.hard_count}K</span>
-              </span>
+              <span class="meta-label">Chủ đề</span>
+              <span class="meta-value">📚 ${escapeHtml(categoryLabel)}</span>
             </div>
           </div>
+
+          ${(room.started_at || room.ended_at) ? `
+            <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+              🕒 ${room.started_at ? `Mở: <strong>${escapeHtml(room.started_at)}</strong>` : ''}${(room.started_at && room.ended_at) ? ' • ' : ''}${room.ended_at ? `Đóng: <strong>${escapeHtml(room.ended_at)}</strong>` : ''}
+            </div>
+          ` : ''}
         </div>
 
-        <div class="room-card-actions" style="display:flex; gap:0.5rem;">
-          <div style="flex:1;">${actionBtn}</div>
-          ${deleteBtn}
+        <div class="room-card-actions">
+          ${actionBtn}
         </div>
       </div>
     `;

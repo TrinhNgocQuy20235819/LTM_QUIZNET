@@ -765,46 +765,95 @@
     </div>
   </div>
 
-  <!-- Modal Tạo Phòng Thi Mới (Chỉ dành cho Giảng viên) -->
+  <!-- Modal Tạo Phòng Thi Mới (Chỉ Giảng viên) -->
   <div class="modal-backdrop" id="modal-create-room">
-    <div class="modal-dialog">
+    <div class="modal-dialog" style="max-width: 720px;">
       <div class="modal-header">
         <h3>➕ Tạo Phòng Thi Mới (Giảng Viên)</h3>
-        <button class="modal-close-btn">&times;</button>
+        <button type="button" class="modal-close-btn">&times;</button>
       </div>
       <form id="form-create-room">
-        <div class="modal-body">
+        <div class="modal-body" style="max-height: 72vh; overflow-y: auto;">
+          <!-- Khối 1: Thông tin cơ bản & Chủ đề -->
           <div class="form-group">
             <label class="form-label" for="cr-room-name">Tên phòng thi *</label>
-            <input type="text" class="form-control" id="cr-room-name" required placeholder="Ví dụ: Thi Giữa Kỳ Lập Trình Mạng - Ca 1">
+            <input type="text" class="form-control" id="cr-room-name" required minlength="2" placeholder="Ví dụ: Thi Giữa Kỳ Lập Trình Mạng - Ca 1">
           </div>
 
-          <div class="form-group">
-            <label class="form-label" for="cr-duration">Thời gian thi (phút) *</label>
-            <input type="number" class="form-control" id="cr-duration" required value="15" min="1" max="180">
+          <div class="form-group" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem;">
+            <div>
+              <label class="form-label" for="cr-category">Chủ đề câu hỏi</label>
+              <select class="form-control" id="cr-category">
+                <option value="all">Tất cả chủ đề</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="cr-duration">Thời gian làm bài (phút) *</label>
+              <input type="number" class="form-control" id="cr-duration" required value="15" min="1" max="180">
+            </div>
           </div>
 
+          <!-- Cấu hình số câu hỏi -->
           <div class="form-group">
-            <label class="form-label">Cấu hình số lượng câu hỏi theo độ khó</label>
+            <label class="form-label">Cấu hình số lượng câu hỏi theo độ khó (Tổng 1–100 câu)</label>
             <div class="form-row-3">
               <div>
                 <label style="font-size: 0.8rem; color: #34d399; font-weight: 600;">Dễ (Easy)</label>
-                <input type="number" class="form-control" id="cr-easy" value="5" min="0" max="50">
+                <input type="number" class="form-control" id="cr-easy" value="2" min="0" max="50">
               </div>
               <div>
                 <label style="font-size: 0.8rem; color: #fbbf24; font-weight: 600;">Trung bình (Medium)</label>
-                <input type="number" class="form-control" id="cr-medium" value="3" min="0" max="50">
+                <input type="number" class="form-control" id="cr-medium" value="1" min="0" max="50">
               </div>
               <div>
                 <label style="font-size: 0.8rem; color: #f87171; font-weight: 600;">Khó (Hard)</label>
-                <input type="number" class="form-control" id="cr-hard" value="2" min="0" max="50">
+                <input type="number" class="form-control" id="cr-hard" value="1" min="0" max="50">
               </div>
             </div>
-            <div style="font-size: 0.82rem; color: #34d399; margin-top: 0.65rem; background: rgba(16,185,129,0.1); padding: 0.6rem 0.8rem; border-radius: var(--radius-sm);">
-              🎲 <strong>Cơ chế chống quay cóp:</strong> Khi bắt đầu thi, C Server sẽ tự động random một bộ đề riêng biệt từ ngân hàng câu hỏi cho <strong>từng sinh viên</strong> tham gia theo đúng tỷ lệ độ khó trên.
+          </div>
+
+          <!-- Khối 2: Lịch mở & đóng phòng (Tùy chọn) -->
+          <div class="form-group">
+            <label class="form-label">Lịch hẹn giờ phòng thi (Tùy chọn)</label>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem;">
+              <div>
+                <label style="font-size: 0.8rem; color: var(--text-muted);" for="cr-started-at">Thời gian bắt đầu (started_at)</label>
+                <input type="datetime-local" class="form-control" id="cr-started-at">
+              </div>
+              <div>
+                <label style="font-size: 0.8rem; color: var(--text-muted);" for="cr-ended-at">Thời gian đóng phòng (ended_at)</label>
+                <input type="datetime-local" class="form-control" id="cr-ended-at">
+              </div>
+            </div>
+            <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.35rem;">
+              💡 Để trống <em>Thời gian bắt đầu</em> nếu Giảng viên muốn tự bấm nút <strong>Bắt đầu thi</strong> trong phòng chờ.
+            </div>
+          </div>
+
+          <!-- Khối 3: Danh sách sinh viên được phép thi (Whitelist) -->
+          <div class="form-group" style="margin-bottom: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem;">
+              <label class="form-label" style="margin-bottom: 0;">Danh sách sinh viên được phép thi (Whitelist) *</label>
+              <span id="cr-selected-count" style="font-size: 0.8rem; color: #34d399; font-weight: 600;">Đã chọn: 0 sinh viên</span>
+            </div>
+
+            <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem; flex-wrap: wrap;">
+              <select class="form-control" id="cr-student-class-filter" style="flex: 1; min-width: 140px;">
+                <option value="all">Tất cả các lớp</option>
+              </select>
+              <input type="text" class="form-control" id="cr-student-search" placeholder="Tìm tên, username hoặc MSSV..." style="flex: 2; min-width: 180px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-cr-select-all">Chọn tất cả</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-cr-clear-all">Bỏ chọn</button>
+            </div>
+
+            <div id="cr-students-list" style="max-height: 170px; overflow-y: auto; border: 1px solid var(--border-color, rgba(255,255,255,0.12)); border-radius: var(--radius-sm); padding: 0.5rem; background: rgba(0,0,0,0.12);">
+              <div style="text-align: center; color: var(--text-muted); font-size: 0.85rem; padding: 1rem;">
+                Đang tải danh sách sinh viên...
+              </div>
             </div>
           </div>
         </div>
+
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary btn-close-modal">Huỷ Bỏ</button>
           <button type="submit" class="btn btn-primary">🚀 Khởi Tạo Phòng Thi</button>

@@ -470,7 +470,7 @@ void handle_get_room_results(sqlite3 *db, ClientSession *client, const char *pay
 
     // 2. Lấy bảng xếp hạng + tính thống kê
     const char *sql =
-        "SELECT u.username, IFNULL(s.full_name, u.username), IFNULL(s.student_code, ''), "
+        "SELECT u.id, u.username, IFNULL(s.full_name, u.username), IFNULL(s.student_code, ''), "
         "       p.score, p.correct_count, p.wrong_count, p.unanswered_count, p.total_questions, "
         "       p.duration_seconds, p.is_submitted "
         "FROM participants p "
@@ -490,7 +490,7 @@ void handle_get_room_results(sqlite3 *db, ClientSession *client, const char *pay
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
         sqlite3_bind_int(stmt, 1, room_id);
         while (sqlite3_step(stmt) == SQLITE_ROW) {
-            double score = sqlite3_column_double(stmt, 3);
+            double score = sqlite3_column_double(stmt, 4);
             if (submitted_count == 0 || score > max_score) max_score = score;
             if (submitted_count == 0 || score < min_score) min_score = score;
             sum_score += score;
@@ -504,16 +504,17 @@ void handle_get_room_results(sqlite3 *db, ClientSession *client, const char *pay
 
             cJSON *e = cJSON_CreateObject();
             cJSON_AddNumberToObject(e, "rank", rank++);
-            cJSON_AddStringToObject(e, "username", (const char *)sqlite3_column_text(stmt, 0));
-            cJSON_AddStringToObject(e, "full_name", (const char *)sqlite3_column_text(stmt, 1));
-            cJSON_AddStringToObject(e, "student_code", (const char *)sqlite3_column_text(stmt, 2));
+            cJSON_AddNumberToObject(e, "user_id", sqlite3_column_int(stmt, 0));
+            cJSON_AddStringToObject(e, "username", (const char *)sqlite3_column_text(stmt, 1));
+            cJSON_AddStringToObject(e, "full_name", (const char *)sqlite3_column_text(stmt, 2));
+            cJSON_AddStringToObject(e, "student_code", (const char *)sqlite3_column_text(stmt, 3));
             cJSON_AddNumberToObject(e, "score", score);
-            cJSON_AddNumberToObject(e, "correct_count", sqlite3_column_int(stmt, 4));
-            cJSON_AddNumberToObject(e, "wrong_count", sqlite3_column_int(stmt, 5));
-            cJSON_AddNumberToObject(e, "unanswered_count", sqlite3_column_int(stmt, 6));
-            cJSON_AddNumberToObject(e, "total_questions", sqlite3_column_int(stmt, 7));
-            cJSON_AddNumberToObject(e, "duration_seconds", sqlite3_column_int(stmt, 8));
-            cJSON_AddNumberToObject(e, "is_submitted", sqlite3_column_int(stmt, 9));
+            cJSON_AddNumberToObject(e, "correct_count", sqlite3_column_int(stmt, 5));
+            cJSON_AddNumberToObject(e, "wrong_count", sqlite3_column_int(stmt, 6));
+            cJSON_AddNumberToObject(e, "unanswered_count", sqlite3_column_int(stmt, 7));
+            cJSON_AddNumberToObject(e, "total_questions", sqlite3_column_int(stmt, 8));
+            cJSON_AddNumberToObject(e, "duration_seconds", sqlite3_column_int(stmt, 9));
+            cJSON_AddNumberToObject(e, "is_submitted", sqlite3_column_int(stmt, 10));
             cJSON_AddItemToArray(arr, e);
         }
         sqlite3_finalize(stmt);

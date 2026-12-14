@@ -6,6 +6,9 @@ function initHistoryTab() {
   document.getElementById('teacher-student-select')?.addEventListener('change', () => {
     loadHistoryAndAnalytics();
   });
+  document.getElementById('teacher-type-filter')?.addEventListener('change', () => {
+    loadHistoryAndAnalytics();
+  });
 }
 
 window.filterTeacherAnalyticsByStudent = function(studentUserName) {
@@ -32,8 +35,9 @@ async function loadHistoryAndAnalytics() {
     if (tableTitle) tableTitle.textContent = '📑 Danh Sách Tất Cả Bài Thi Của Sinh Viên';
 
     const selectedStudent = document.getElementById('teacher-student-select')?.value || 'all';
+    const selectedType = document.getElementById('teacher-type-filter')?.value || 'all';
     try {
-      const data = await API.getTeacherAnalytics(selectedStudent);
+      const data = await API.getTeacherAnalytics(selectedStudent, selectedType);
 
       const sel = document.getElementById('teacher-student-select');
       const students = data.students_summary || [];
@@ -45,7 +49,7 @@ async function loadHistoryAndAnalytics() {
 
       document.getElementById('kpi-total-exams').textContent = data.total_exams || 0;
       document.getElementById('kpi-avg-score').textContent = Number(data.avg_score || 0).toFixed(1);
-      document.getElementById('kpi-highest-score').textContent = Number(data.highest_score || 0).toFixed(1);
+      document.getElementById('kpi-highest-score').textContent = Number(data.highest_score ?? data.max_score ?? 0).toFixed(1);
       document.getElementById('kpi-accuracy-pct').textContent = `${data.overall_accuracy || 0}%`;
 
       analyticsCharts.renderCharts(data);
@@ -58,16 +62,16 @@ async function loadHistoryAndAnalytics() {
           stBody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:2rem; color:var(--text-muted);">Chưa có sinh viên nào hoàn thành bài thi.</td></tr>`;
         } else {
           stBody.innerHTML = students.map((s, idx) => `
-            <tr style="${selectedStudent === s.user_name ? 'background:rgba(99,102,241,0.18);' : ''}">
+            <tr style="${selectedStudent === s.user_name ? 'background:rgba(99,102,241,0.12);' : ''}">
               <td><span class="rank-badge">${idx + 1}</span></td>
               <td><code>${escapeHtml(s.user_name)}</code></td>
-              <td><strong>${escapeHtml(s.full_name)}</strong></td>
+              <td><strong style="color:var(--text-primary);">${escapeHtml(s.full_name)}</strong></td>
               <td><strong>${s.total_exams}</strong> bài</td>
               <td>🏢 ${s.room_exams} / ⚡ ${s.practice_exams}</td>
-              <td><strong style="color:#34d399; font-size:1.05rem;">${Number(s.avg_score).toFixed(2)}</strong></td>
-              <td><strong style="color:#fbbf24;">${Number(s.highest_score).toFixed(1)}</strong></td>
+              <td><strong style="color:#10b981; font-size:1.05rem;">${Number(s.avg_score).toFixed(2)}</strong></td>
+              <td><strong style="color:#d97706;">${Number(s.highest_score).toFixed(1)}</strong></td>
               <td>${s.accuracy}%</td>
-              <td style="font-size:0.82rem; color:var(--text-dim);">${s.last_completed_at || ''}</td>
+              <td style="font-size:0.82rem; color:var(--text-muted);">${s.last_completed_at || ''}</td>
               <td>
                 <button class="btn btn-sm btn-secondary" onclick="filterTeacherAnalyticsByStudent('${escapeHtml(s.user_name)}')">
                   📈 Xem biểu đồ SV
@@ -94,7 +98,7 @@ async function loadHistoryAndAnalytics() {
     if (analytics) {
       document.getElementById('kpi-total-exams').textContent = analytics.total_exams || 0;
       document.getElementById('kpi-avg-score').textContent = Number(analytics.avg_score || 0).toFixed(1);
-      document.getElementById('kpi-highest-score').textContent = Number(analytics.highest_score || 0).toFixed(1);
+      document.getElementById('kpi-highest-score').textContent = Number(analytics.highest_score ?? analytics.max_score ?? 0).toFixed(1);
       document.getElementById('kpi-accuracy-pct').textContent = `${analytics.overall_accuracy || 0}%`;
       analyticsCharts.renderCharts(analytics);
     }
@@ -114,22 +118,28 @@ function renderHistoryTableRows(list) {
   }
 
   tbody.innerHTML = list.map(item => {
-    const isRoom = (item.exam_type === 'room');
+    const isRoom = (item.exam_type === 'room' || item.room_type === 'exam');
     const badgeType = isRoom
       ? `<span class="diff-badge diff-medium">🏢 Phòng thi</span>`
       : `<span class="diff-badge diff-easy">⚡ Luyện tập</span>`;
 
+    const displayUser = item.full_name || item.user_name || item.username || window.appState.userName || 'Thí sinh';
+    const title = item.title || item.room_name || 'Bài thi';
+    const completedAt = item.completed_at || item.submitted_at || '';
+    const recordId = item.id ?? item.participant_id;
+    const dur = Math.max(0, Number(item.duration_seconds || 0));
+
     return `
       <tr>
-        <td><strong style="color:#a5b4fc;">${escapeHtml(item.user_name)}</strong></td>
+        <td><strong style="color:var(--primary);">${escapeHtml(displayUser)}</strong></td>
         <td>${badgeType}</td>
-        <td><strong>${escapeHtml(item.title)}</strong></td>
-        <td><strong style="color:#34d399; font-size:1.05rem;">${Number(item.score).toFixed(1)}</strong></td>
-        <td>${item.correct_count} / ${item.total_questions}</td>
-        <td>${Math.floor(item.duration_seconds / 60)}p ${item.duration_seconds % 60}s</td>
-        <td style="font-size:0.85rem; color:var(--text-dim);">${item.completed_at || ''}</td>
+        <td><strong style="color:var(--text-primary);">${escapeHtml(title)}</strong></td>
+        <td><strong style="color:#10b981; font-size:1.05rem;">${Number(item.score || 0).toFixed(1)}</strong></td>
+        <td>${item.correct_count || 0} / ${item.total_questions || 0}</td>
+        <td>${Math.floor(dur / 60)}p ${dur % 60}s</td>
+        <td style="font-size:0.85rem; color:var(--text-muted);">${escapeHtml(completedAt)}</td>
         <td>
-          <button class="btn btn-sm btn-secondary" onclick="viewHistoryDetail(${item.id})">
+          <button class="btn btn-sm btn-secondary" onclick="viewHistoryDetail(${recordId})">
             🔍 Xem bài làm
           </button>
         </td>
@@ -141,8 +151,13 @@ function renderHistoryTableRows(list) {
 window.viewHistoryDetail = async function(historyId) {
   try {
     const res = await API.getHistoryDetail(historyId);
-    if (res && res.details && res.details.questions) {
-      showExamDetailsModal(`${res.title} — Thí sinh: ${res.user_name}`, res.details.questions);
+    const questions = Array.isArray(res?.details) ? res.details : (res?.details?.questions || []);
+    if (questions.length > 0) {
+      const title = res.room_name || res.title || 'Chi tiết bài làm';
+      const student = res.full_name || res.username || res.user_name || window.appState.userName || '';
+      showExamDetailsModal(`${title} — Thí sinh: ${student}`, questions);
+    } else {
+      window.showToast('Không có dữ liệu chi tiết câu hỏi cho bài làm này.', 'warning');
     }
   } catch (err) {
     window.showToast(err.message, 'error');

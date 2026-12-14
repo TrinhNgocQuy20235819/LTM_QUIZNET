@@ -297,11 +297,11 @@ const API = {
     }
   },
 
-  async getTeacherAnalytics(studentFilter = 'all') {
+  async getTeacherAnalytics(studentFilter = 'all', roomType = 'all') {
     return await WSBridge.request(
-      'GET_ANALYTICS',
-      { student: studentFilter },
-      ['ANALYTICS_DATA']
+      'GET_TEACHER_ANALYTICS',
+      { student: studentFilter, room_type: roomType },
+      ['TEACHER_ANALYTICS_DATA']
     );
   },
 

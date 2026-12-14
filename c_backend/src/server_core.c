@@ -131,6 +131,8 @@ void dispatch_command(ClientSession *client, char *line) {
         handle_get_history_detail(g_db, client, payload);
     } else if (strcmp(cmd, "GET_ANALYTICS") == 0) {
         handle_get_analytics(g_db, client);
+    } else if (strcmp(cmd, "GET_TEACHER_ANALYTICS") == 0) {
+        handle_get_teacher_analytics(g_db, client, payload);
     }
     else {
         send_line(client->sock_fd, "UNKNOWN_CMD", "{\"message\":\"Lenh khong duoc ho tro\"}");

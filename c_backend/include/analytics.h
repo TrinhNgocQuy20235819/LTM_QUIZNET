@@ -22,4 +22,10 @@ void handle_get_history_detail(sqlite3 *db, ClientSession *client, const char *p
  */
 void handle_get_analytics(sqlite3 *db, ClientSession *client);
 
+/**
+ * Thống kê tổng hợp kết quả sinh viên cho Giảng viên / Admin (CMD: GET_TEACHER_ANALYTICS).
+ * CMD: GET_TEACHER_ANALYTICS|{"student":"all","room_type":"all"}
+ */
+void handle_get_teacher_analytics(sqlite3 *db, ClientSession *client, const char *payload);
+
 #endif

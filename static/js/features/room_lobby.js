@@ -2,12 +2,48 @@
  * room_lobby.js - Phòng chờ trước khi thi, điều phối phòng thi và màn hình bảng xếp hạng kết thúc
  */
 
+function switchStudentRoomTab(tab) {
+  const btnExam = document.getElementById('btn-sv-tab-exam');
+  const btnRes = document.getElementById('btn-sv-tab-result');
+  const paneExam = document.getElementById('sv-pane-exam');
+  const paneRes = document.getElementById('sv-pane-result');
+
+  if (tab === 'result') {
+    if (btnExam) btnExam.className = 'btn btn-secondary';
+    if (btnRes) btnRes.className = 'btn btn-primary';
+    if (paneExam) paneExam.style.display = 'none';
+    if (paneRes) paneRes.style.display = 'block';
+  } else {
+    if (btnExam) btnExam.className = 'btn btn-primary';
+    if (btnRes) btnRes.className = 'btn btn-secondary';
+    if (paneExam) paneExam.style.display = 'block';
+    if (paneRes) paneRes.style.display = 'none';
+  }
+}
+
 function initRoomLobby() {
   document.getElementById('btn-host-start-exam')?.addEventListener('click', () => {
     wsClient.hostStartExam();
   });
 
+  document.getElementById('btn-sv-tab-exam')?.addEventListener('click', () => switchStudentRoomTab('exam'));
+  document.getElementById('btn-sv-tab-result')?.addEventListener('click', () => switchStudentRoomTab('result'));
+  document.getElementById('btn-sv-go-result')?.addEventListener('click', () => switchStudentRoomTab('result'));
+
   document.getElementById('btn-student-begin-exam')?.addEventListener('click', () => {
+    const info = window.appState.currentRoomInfo || {};
+    const status = info.status || 'waiting';
+    if (status === 'waiting') {
+      const msg = info.started_at
+        ? `⏳ Chưa đến giờ làm bài (Mở lúc ${info.started_at}) hoặc Giảng viên chưa mở phòng!`
+        : '⏳ Chưa đến giờ làm bài hoặc Giảng viên chưa mở phòng!';
+      window.showToast(msg, 'warning');
+      return;
+    }
+    if (status === 'finished' || status === 'closed') {
+      window.showToast('🔴 Kỳ thi đã kết thúc!', 'warning');
+      return;
+    }
     wsClient.studentBeginExam();
   });
 
@@ -264,60 +300,41 @@ function renderLobbyWaitingRoom(roomCode, payload = {}) {
   const btnHostEdit = document.getElementById('btn-host-edit-room');
   const btnHostEnd = document.getElementById('btn-host-end-exam-lobby');
   const btnHostClose = document.getElementById('btn-host-close-room');
-  const memberWaiting = document.getElementById('lobby-member-waiting');
-  const studentBegin = document.getElementById('lobby-student-begin');
-
-  const waitWrap = document.getElementById('lobby-students-wait-wrap');
+  const studentPanel = document.getElementById('student-room-panel');
   const hostPanel = document.getElementById('host-monitor-panel');
+  const partWrap = document.getElementById('lobby-participant-wrap');
 
   if (isHost) {
-    if (hostActions) hostActions.style.display = 'block';
-    if (memberWaiting) memberWaiting.style.display = 'none';
-    if (studentBegin) studentBegin.style.display = 'none';
+    if (hostActions) hostActions.style.display = 'flex';
+    if (studentPanel) studentPanel.style.display = 'none';
+    if (hostPanel) hostPanel.style.display = 'block';
+    if (partWrap) partWrap.style.display = 'inline';
     if (btnHostStart) btnHostStart.style.display = (status === 'waiting') ? 'inline-flex' : 'none';
     if (btnHostEdit) btnHostEdit.style.display = (status === 'waiting') ? 'inline-flex' : 'none';
     if (btnHostEnd) btnHostEnd.style.display = (status === 'in_progress') ? 'inline-flex' : 'none';
     if (btnHostClose) btnHostClose.style.display = (status === 'finished') ? 'inline-flex' : 'none';
-    if (waitWrap) waitWrap.style.display = 'none';
-    if (hostPanel) hostPanel.style.display = 'block';
     loadHostRoomMonitor(roomCode);
   } else {
     if (hostActions) hostActions.style.display = 'none';
-    if (waitWrap) waitWrap.style.display = 'block';
     if (hostPanel) hostPanel.style.display = 'none';
-    if (status === 'in_progress') {
-      if (memberWaiting) memberWaiting.style.display = 'none';
-      if (studentBegin) studentBegin.style.display = 'block';
-    } else {
-      if (memberWaiting) memberWaiting.style.display = 'block';
-      if (studentBegin) studentBegin.style.display = 'none';
-    }
+    if (studentPanel) studentPanel.style.display = 'block';
+    if (partWrap) partWrap.style.display = 'none';
+
+    const curRes = window.appState.lastMyRoomResult;
+    const hasSubmitted = curRes && String(curRes.room_id) === String(roomCode);
+    const readyBox = document.getElementById('sv-exam-ready-box');
+    const subBox = document.getElementById('sv-exam-submitted-box');
+    const resEmpty = document.getElementById('sv-result-empty');
+    const resContent = document.getElementById('sv-result-content');
+    if (readyBox) readyBox.style.display = hasSubmitted ? 'none' : 'block';
+    if (subBox) subBox.style.display = hasSubmitted ? 'block' : 'none';
+    if (resEmpty) resEmpty.style.display = hasSubmitted ? 'none' : 'block';
+    if (resContent) resContent.style.display = hasSubmitted ? 'block' : 'none';
+    if (!hasSubmitted) switchStudentRoomTab('exam');
   }
 
-  const grid = document.getElementById('lobby-participants-grid');
   const countEl = document.getElementById('lobby-participant-count');
   if (countEl) countEl.textContent = `${participants.length} người`;
-
-  if (grid) {
-    grid.innerHTML = participants.map(p => {
-      const uname = p.username || p.user_name || '?';
-      const isOnline = p.online !== false;
-      return `
-        <div class="participant-card ${p.is_host ? 'is-host' : ''}" style="${isOnline ? '' : 'opacity:0.55;'}">
-          <div class="user-avatar-circle" style="width:30px;height:30px;font-size:0.8rem;">
-            ${uname.charAt(0).toUpperCase()}
-          </div>
-          <div style="font-size:0.9rem; font-weight:600; color:var(--text-primary);">
-            ${escapeHtml(uname)}
-          </div>
-          ${p.is_host
-            ? '<span class="host-badge-tag">👨‍🏫 Giảng viên</span>'
-            : `<span style="font-size:0.7rem; color:${isOnline ? '#10b981' : 'var(--text-muted)'};">${isOnline ? '🎓 Sinh viên' : '⚪ Đã rời'}</span>`
-          }
-        </div>
-      `;
-    }).join('');
-  }
 }
 
 async function loadHostRoomMonitor(roomCode) {
@@ -516,32 +533,37 @@ function renderMyExamResultScreen(res) {
   window.appState.lastMyRoomResult = res;
 
   document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
-  const view = document.getElementById('view-my-exam-result');
-  if (view) view.classList.add('active');
+  const lobbyView = document.getElementById('view-room-lobby');
+  if (lobbyView) lobbyView.classList.add('active');
 
-  document.getElementById('my-res-room-name').textContent = res.room_name || `Phòng ${res.room_id}`;
-  document.getElementById('my-res-room-code').textContent = `#${res.room_id}`;
-  document.getElementById('my-res-total-q').textContent = `${res.total_questions || 0} câu`;
-  document.getElementById('my-res-answered').textContent = `${res.answered_count ?? 0} câu`;
-  document.getElementById('my-res-unanswered').textContent = `${res.unanswered_count ?? 0} câu`;
+  renderLobbyWaitingRoom(res.room_id, {
+    room_id: res.room_id,
+    room_name: res.room_name,
+    is_host: false
+  });
+  switchStudentRoomTab('result');
+
+  document.getElementById('sv-res-total-q').textContent = `${res.total_questions || 0} câu`;
+  document.getElementById('sv-res-answered').textContent = `${res.answered_count ?? 0} câu`;
+  document.getElementById('sv-res-unanswered').textContent = `${res.unanswered_count ?? 0} câu`;
   const dur = Number(res.duration_seconds || 0);
-  document.getElementById('my-res-duration').textContent = `${Math.floor(dur / 60)}p ${dur % 60}s`;
+  document.getElementById('sv-res-duration').textContent = `${Math.floor(dur / 60)}p ${dur % 60}s`;
 
-  const scoreLocked = document.getElementById('my-res-score-locked');
-  const scoreUnlocked = document.getElementById('my-res-score-unlocked');
+  const scoreLocked = document.getElementById('sv-res-score-locked');
+  const scoreUnlocked = document.getElementById('sv-res-score-unlocked');
   if (res.scores_published) {
     if (scoreLocked) scoreLocked.style.display = 'none';
     if (scoreUnlocked) scoreUnlocked.style.display = 'block';
-    document.getElementById('my-res-score-val').textContent = Number(res.score || 0).toFixed(1);
-    document.getElementById('my-res-score-breakdown').textContent =
+    document.getElementById('sv-res-score-val').textContent = Number(res.score || 0).toFixed(1);
+    document.getElementById('sv-res-score-breakdown').textContent =
       `Đúng: ${res.correct_count || 0} câu • Sai: ${res.wrong_count || 0} câu • Chưa làm: ${res.unanswered_count || 0} câu`;
   } else {
     if (scoreLocked) scoreLocked.style.display = 'block';
     if (scoreUnlocked) scoreUnlocked.style.display = 'none';
   }
 
-  const detLocked = document.getElementById('my-res-details-locked');
-  const detBtn = document.getElementById('btn-my-res-view-details');
+  const detLocked = document.getElementById('sv-res-details-locked');
+  const detBtn = document.getElementById('btn-sv-res-view-details');
   if (res.details_published && Array.isArray(res.details)) {
     if (detLocked) detLocked.style.display = 'none';
     if (detBtn) {
@@ -565,8 +587,8 @@ window.viewMySubmittedRoomResult = async function(roomId) {
 
 window.onRoomPublishedEvent = async function(type, msg) {
   const cur = window.appState.lastMyRoomResult;
-  const view = document.getElementById('view-my-exam-result');
-  if (view && view.classList.contains('active') && cur && Number(cur.room_id) === Number(msg.room_id)) {
+  const lobbyView = document.getElementById('view-room-lobby');
+  if (lobbyView && lobbyView.classList.contains('active') && cur && Number(cur.room_id) === Number(msg.room_id)) {
     window.showToast(
       type === 'scores' ? '📢 Giảng viên vừa công bố điểm thi!' : '📄 Giảng viên vừa công bố chi tiết bài làm!',
       'success'

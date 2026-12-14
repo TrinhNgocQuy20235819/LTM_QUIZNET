@@ -113,6 +113,13 @@
 
     <section class="tab-pane" id="view-room-lobby">
       <div class="room-lobby-wrapper">
+        <!-- Nút Rời phòng tách riêng ra ngoài -->
+        <div style="display: flex; justify-content: flex-start; margin-bottom: 1rem;">
+          <button class="btn btn-secondary btn-sm" id="btn-leave-lobby">
+            <span>🚪</span> Rời Phòng
+          </button>
+        </div>
+
         <div class="lobby-hero-banner">
           <h2 id="lobby-room-name" style="font-size: 1.8rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.35rem;">Phòng Thi Mạng</h2>
           <div id="lobby-code-box-wrap" style="display: none;">
@@ -123,7 +130,7 @@
             <span>👨‍🏫 Chủ phòng: <strong id="lobby-host-name" style="color: var(--text-primary);">--</strong></span>
             <span>⏱️ Thời lượng: <strong id="lobby-duration" style="color: var(--text-primary);">-- phút</strong></span>
             <span>📝 Số câu: <strong id="lobby-total-questions" style="color: var(--text-primary);">-- câu</strong></span>
-            <span>👥 Trong phòng: <strong id="lobby-participant-count" style="color: var(--text-primary);">0 người</strong></span>
+            <span id="lobby-participant-wrap">👥 Trong phòng: <strong id="lobby-participant-count" style="color: var(--text-primary);">0 người</strong></span>
           </div>
 
           <div style="display: flex; justify-content: center; gap: 1.25rem; color: var(--text-muted); font-size: 0.88rem; flex-wrap: wrap; margin-top: 0.55rem;">
@@ -132,13 +139,81 @@
           </div>
         </div>
 
-        <!-- Danh sách thí sinh trong phòng -->
-        <div class="participants-list-wrap" id="lobby-students-wait-wrap">
-          <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--text-primary); margin-bottom: 0.75rem;">
-            Danh sách trong phòng (<span id="lobby-count-sub">Trực tuyến</span>)
-          </h3>
-          <div class="participants-grid" id="lobby-participants-grid">
-            <!-- Danh sách render từ WebSocket -->
+        <!-- Khung Phòng Thi Dành Cho Sinh Viên (2 Mục: Bài Thi & Kết Quả) -->
+        <div id="student-room-panel" style="display: none; margin-top: 1.5rem;">
+          <div style="display: flex; justify-content: center; gap: 0.65rem; margin-bottom: 1.25rem;">
+            <button type="button" class="btn btn-primary" id="btn-sv-tab-exam">📝 Bài Thi</button>
+            <button type="button" class="btn btn-secondary" id="btn-sv-tab-result">📊 Kết Quả</button>
+          </div>
+
+          <!-- Mục 1: Bài Thi -->
+          <div id="sv-pane-exam">
+            <div id="sv-exam-ready-box" style="padding: 2rem 1.5rem; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--bg-tertiary); text-align: center;">
+              <p style="color: var(--text-muted); margin-bottom: 1.15rem; font-size: 0.95rem;">
+                🎲 Khi phòng thi mở, hệ thống sẽ phát bộ câu hỏi ngẫu nhiên riêng cho bạn và bắt đầu tính giờ làm bài.
+              </p>
+              <button type="button" class="btn btn-primary btn-lg" id="btn-student-begin-exam">
+                <span>📝</span> Bắt Đầu Làm Bài Ngay
+              </button>
+            </div>
+
+            <div id="sv-exam-submitted-box" style="display: none; padding: 2rem 1.5rem; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--bg-tertiary); text-align: center;">
+              <div style="font-size: 2rem; margin-bottom: 0.4rem;">✅</div>
+              <div style="font-weight: 700; color: var(--text-primary); font-size: 1.05rem; margin-bottom: 0.5rem;">
+                Bạn đã hoàn thành và nộp bài thi này!
+              </div>
+              <button type="button" class="btn btn-primary" id="btn-sv-go-result">
+                📊 Xem Kết Quả Bài Thi
+              </button>
+            </div>
+          </div>
+
+          <!-- Mục 2: Kết Quả -->
+          <div id="sv-pane-result" style="display: none;">
+            <div id="sv-result-empty" style="padding: 2rem 1.5rem; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--bg-tertiary); text-align: center; color: var(--text-muted);">
+              🔒 Bạn chưa nộp bài thi nên chưa có kết quả.
+            </div>
+
+            <div id="sv-result-content" style="display: none;">
+              <div class="room-meta-grid" style="margin-bottom: 1.25rem;">
+                <div class="meta-item">
+                  <span class="meta-label">Tổng số câu</span>
+                  <span class="meta-value" id="sv-res-total-q">-- câu</span>
+                </div>
+                <div class="meta-item">
+                  <span class="meta-label">Đã trả lời</span>
+                  <span class="meta-value" id="sv-res-answered">-- câu</span>
+                </div>
+                <div class="meta-item">
+                  <span class="meta-label">Chưa làm</span>
+                  <span class="meta-value" id="sv-res-unanswered">-- câu</span>
+                </div>
+                <div class="meta-item">
+                  <span class="meta-label">Thời gian làm bài</span>
+                  <span class="meta-value" id="sv-res-duration">--</span>
+                </div>
+              </div>
+
+              <div style="padding: 1.15rem; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--bg-tertiary); text-align: center; margin-bottom: 1rem;">
+                <div id="sv-res-score-locked" style="color: #f59e0b; font-weight: 600;">
+                  🔒 Chờ Giảng viên công bố điểm thi...
+                </div>
+                <div id="sv-res-score-unlocked" style="display: none;">
+                  <div style="font-size: 0.85rem; color: var(--text-muted); text-transform: uppercase;">Điểm Số Chính Thức</div>
+                  <div id="sv-res-score-val" style="font-size: 2.5rem; font-weight: 800; color: #10b981; margin: 0.2rem 0;">0.0</div>
+                  <div id="sv-res-score-breakdown" style="font-size: 0.9rem; color: var(--text-primary);">--</div>
+                </div>
+              </div>
+
+              <div style="padding: 1rem 1.25rem; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--bg-tertiary); text-align: center;">
+                <div id="sv-res-details-locked" style="color: var(--text-muted); font-size: 0.9rem;">
+                  🔒 Chờ Giảng viên công bố chi tiết bài làm &amp; đáp án...
+                </div>
+                <button type="button" class="btn btn-primary" id="btn-sv-res-view-details" style="display: none;">
+                  🔍 Xem Chi Tiết Bài Làm &amp; Đáp Án
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -179,39 +254,20 @@
           </div>
         </div>
 
-        <!-- Điều khiển của Giảng viên (Host) / Sinh viên -->
-        <div class="lobby-control-bar" style="margin-top: 1.25rem;">
-          <button class="btn btn-secondary" id="btn-leave-lobby">
-            <span>🚪</span> Rời Phòng
-          </button>
-
-          <!-- Khu vực của Giảng viên (Chủ phòng) -->
-          <div id="lobby-host-actions" style="display: none;">
-            <div style="display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap;">
-              <button class="btn btn-success" id="btn-host-start-exam">
-                <span>🚀</span> Mở Phòng &amp; Phát Đề Ngay
-              </button>
-              <button class="btn btn-secondary" id="btn-host-edit-room" style="display: none;">
-                <span>✏️</span> Chỉnh Sửa Phòng
-              </button>
-              <button class="btn btn-danger" id="btn-host-end-exam-lobby" style="display: none;">
-                <span>⏹️</span> Kết Thúc Kỳ Thi
-              </button>
-              <button class="btn btn-secondary" id="btn-host-close-room" style="display: none;">
-                <span>🔒</span> Đóng Phòng Hẳn
-              </button>
-            </div>
-          </div>
-
-          <!-- Khu vực của Sinh viên khi phòng đang chờ -->
-          <div id="lobby-member-waiting" style="display: none; color: #f59e0b; font-weight: 600;">
-            ⏳ Đang chờ Giảng viên mở phòng hoặc đến giờ bắt đầu...
-          </div>
-
-          <!-- Khu vực của Sinh viên khi phòng đã mở (gọi BEGIN_EXAM để nhận đề) -->
-          <div id="lobby-student-begin" style="display: none;">
-            <button class="btn btn-primary btn-lg" id="btn-student-begin-exam">
-              <span>📝</span> Bắt Đầu Làm Bài Ngay
+        <!-- Điều khiển của Giảng viên (Host) -->
+        <div class="lobby-control-bar" id="lobby-host-actions" style="display: none; margin-top: 1.25rem; justify-content: flex-end;">
+          <div style="display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap;">
+            <button class="btn btn-success" id="btn-host-start-exam">
+              <span>🚀</span> Mở Phòng &amp; Phát Đề Ngay
+            </button>
+            <button class="btn btn-secondary" id="btn-host-edit-room" style="display: none;">
+              <span>✏️</span> Chỉnh Sửa Phòng
+            </button>
+            <button class="btn btn-danger" id="btn-host-end-exam-lobby" style="display: none;">
+              <span>⏹️</span> Kết Thúc Kỳ Thi
+            </button>
+            <button class="btn btn-secondary" id="btn-host-close-room" style="display: none;">
+              <span>🔒</span> Đóng Phòng Hẳn
             </button>
           </div>
         </div>

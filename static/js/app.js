@@ -103,6 +103,8 @@ function switchTab(tabId) {
 
   if (tabId === 'rooms') {
     loadRoomsREST();
+  } else if (tabId === 'practice') {
+    if (typeof loadPracticeRooms === 'function') loadPracticeRooms();
   } else if (tabId === 'bank') {
     loadQuestionsBank();
   } else if (tabId === 'history') {

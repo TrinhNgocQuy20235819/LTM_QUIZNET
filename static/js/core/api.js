@@ -203,23 +203,48 @@ const API = {
 
   // ================= 4. CHẾ ĐỘ LUYỆN TẬP =================
   async startPractice(practiceConfig) {
-    // Tạo phòng luyện tập riêng tư + vào phòng + bắt đầu lấy đề
     const created = await this.createRoom({
       ...practiceConfig,
       room_type: 'practice',
       is_public: false
     });
     const roomId = Number(created.room_id || created.room_code);
-    await WSBridge.request('JOIN_ROOM', { room_id: roomId }, ['JOIN_ROOM_OK'], ['JOIN_ROOM_ERR']);
-    const exam = await WSBridge.request('BEGIN_EXAM', { room_id: roomId }, ['BEGIN_EXAM_OK'], ['BEGIN_EXAM_ERR']);
-    return { ...exam, room_id: roomId, room_code: String(roomId) };
+    return await this.enterPracticeRoom(roomId);
+  },
+
+  async enterPracticeRoom(roomId) {
+    const rid = Number(roomId);
+    const joinRes = await WSBridge.request(
+      'JOIN_ROOM',
+      { room_id: rid },
+      ['JOIN_ROOM_OK', 'BEGIN_EXAM_OK'],
+      ['JOIN_ROOM_ERR']
+    );
+
+    if (Array.isArray(joinRes.questions)) {
+      return { ...joinRes, room_id: rid, room_code: String(rid) };
+    }
+
+    if (joinRes.status === 'waiting') {
+      const ws = await WSBridge.connect();
+      ws.send(`START_EXAM|${JSON.stringify({ room_id: rid })}`);
+      await new Promise((r) => setTimeout(r, 120));
+    }
+
+    const exam = await WSBridge.request(
+      'BEGIN_EXAM',
+      { room_id: rid },
+      ['BEGIN_EXAM_OK'],
+      ['BEGIN_EXAM_ERR']
+    );
+    return { ...exam, room_id: rid, room_code: String(rid) };
   },
 
   async submitPractice(submissionData) {
     const roomId = Number(submissionData.room_id || submissionData.room_code);
     return await WSBridge.request(
       'SUBMIT_EXAM',
-      { room_id: roomId },
+      { room_id: roomId, answers: submissionData.answers || {} },
       ['SUBMIT_EXAM_OK'],
       ['SUBMIT_ERR']
     );

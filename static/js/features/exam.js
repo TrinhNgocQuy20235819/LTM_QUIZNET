@@ -199,6 +199,12 @@ class ExamEngine {
     // Nếu ở chế độ phòng thi mạng, gửi gói tin WebSocket tới Server để lưu trữ thời gian thực
     if (this.mode === 'room' && window.wsClient) {
       window.wsClient.updateAnswer(questionIdStr, optionLetter);
+    } else if (this.mode === 'practice' && this.roomCode && typeof WSBridge !== 'undefined') {
+      WSBridge.request('UPDATE_ANSWER', {
+        room_id: Number(this.roomCode),
+        question_id: Number(questionIdStr),
+        answer: optionLetter
+      }, ['ANSWER_ACK']).catch(() => {});
     }
   }
 
@@ -312,20 +318,21 @@ class ExamEngine {
         window.showToast('Đã nộp bài thành công!', 'success');
       }
     } else {
-      // Chế độ luyện tập: Gửi REST API và nhận kết quả chi tiết tức thì
+      // Chế độ luyện tập: Gửi SUBMIT_EXAM qua WebSocket và nhận kết quả chi tiết tức thì
       try {
         const payload = {
-          user_name: window.appState ? window.appState.userName : 'Học Viên',
-          question_ids: this.questions.map(q => q.id),
+          room_id: Number(this.roomCode),
           answers: this.answers,
           duration_seconds: durationSeconds
         };
 
         const result = await API.submitPractice(payload);
-        if (result.success) {
+        if (result && result.score !== undefined) {
           this.showPracticeResultModal(result);
+          if (typeof loadPracticeRooms === 'function') loadPracticeRooms();
         }
       } catch (err) {
+        this.isSubmitted = false;
         window.showToast('Lỗi nộp bài luyện tập: ' + err.message, 'error');
       }
     }
@@ -336,9 +343,14 @@ class ExamEngine {
     const modal = document.getElementById('modal-practice-result');
     if (!modal) return;
 
-    document.getElementById('pr-score-display').textContent = result.score.toFixed(1);
-    document.getElementById('pr-correct-display').textContent = `${result.correct_count}/${result.total_questions}`;
-    document.getElementById('pr-pct-display').textContent = `${result.percentage}%`;
+    const scoreVal = Number(result.score || 0);
+    const pct = result.total_questions > 0
+      ? Math.round((Number(result.correct_count || 0) / result.total_questions) * 100)
+      : 0;
+
+    document.getElementById('pr-score-display').textContent = scoreVal.toFixed(1);
+    document.getElementById('pr-correct-display').textContent = `${result.correct_count || 0}/${result.total_questions || 0}`;
+    document.getElementById('pr-pct-display').textContent = `${pct}%`;
 
     // Nhận xét
     let evalText = 'Cần nỗ lực hơn nữa!';

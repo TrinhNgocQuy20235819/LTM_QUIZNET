@@ -310,10 +310,8 @@ function renderRoomsList(rooms) {
       statusPill = `<span class="status-pill status-finished">🔴 Đã kết thúc</span>`;
       if (isTeacher) {
         actionBtn = `<button class="btn btn-primary" onclick="joinRoom('${code}')">🎛️ Quản Lý &amp; Công Bố</button>`;
-      } else if (room.my_submitted) {
-        actionBtn = `<button class="btn btn-secondary" onclick="viewMySubmittedRoomResult('${code}')">📊 Xem Kết Quả Của Tôi</button>`;
       } else {
-        actionBtn = `<button class="btn btn-secondary" disabled>⏳ Kỳ Thi Đã Kết Thúc</button>`;
+        actionBtn = `<button class="btn btn-secondary" onclick="viewMySubmittedRoomResult('${code}')">📊 Xem Kết Quả</button>`;
       }
     } else {
       statusPill = `<span class="status-pill" style="background:rgba(100,116,139,0.18); color:var(--text-muted);">🔒 Đã đóng</span>`;

@@ -535,10 +535,12 @@ void handle_get_my_room_result(sqlite3 *db, ClientSession *client, const char *p
     const char *sql =
         "SELECT r.room_name, r.host_id, r.room_type, IFNULL(r.scores_published, 0), IFNULL(r.details_published, 0), "
         "       p.score, p.correct_count, p.wrong_count, p.unanswered_count, p.total_questions, p.duration_seconds, "
-        "       p.question_ids_json, p.answers_json, u.username "
+        "       p.question_ids_json, p.answers_json, u.username, "
+        "       r.status, IFNULL(h.username, ''), r.duration_minutes, IFNULL(r.started_at, ''), IFNULL(r.ended_at, '') "
         "FROM participants p "
         "JOIN rooms r ON p.room_id = r.id "
         "JOIN users u ON p.user_id = u.id "
+        "LEFT JOIN users h ON r.host_id = h.id "
         "WHERE p.room_id = ? AND p.user_id = ? AND p.is_submitted = 1;";
 
     sqlite3_stmt *stmt = NULL;
@@ -571,6 +573,11 @@ void handle_get_my_room_result(sqlite3 *db, ClientSession *client, const char *p
     cJSON *res = cJSON_CreateObject();
     cJSON_AddNumberToObject(res, "room_id", room_id);
     cJSON_AddStringToObject(res, "room_name", room_name ? room_name : "");
+    cJSON_AddStringToObject(res, "status", (const char *)sqlite3_column_text(stmt, 14));
+    cJSON_AddStringToObject(res, "host_name", (const char *)sqlite3_column_text(stmt, 15));
+    cJSON_AddNumberToObject(res, "duration_minutes", sqlite3_column_int(stmt, 16));
+    cJSON_AddStringToObject(res, "started_at", (const char *)sqlite3_column_text(stmt, 17));
+    cJSON_AddStringToObject(res, "ended_at", (const char *)sqlite3_column_text(stmt, 18));
     cJSON_AddStringToObject(res, "username", (const char *)sqlite3_column_text(stmt, 13));
     cJSON_AddNumberToObject(res, "total_questions", total_q);
     cJSON_AddNumberToObject(res, "answered_count", total_q - unans);

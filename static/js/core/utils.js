@@ -49,6 +49,38 @@ window.showToast = function(message, type = 'info') {
   }, 4000);
 };
 
+window.showConfirm = function(message, { okText = 'Xác nhận', cancelText = 'Huỷ', danger = false } = {}) {
+  return new Promise((resolve) => {
+    const container = document.getElementById('toast-container');
+    if (!container) {
+      resolve(false);
+      return;
+    }
+
+    container.querySelectorAll('.confirm-toast').forEach((el) => el.remove());
+
+    const card = document.createElement('div');
+    card.className = 'toast confirm-toast';
+    card.style.cssText = 'flex-direction: column; align-items: stretch; gap: 0.75rem; padding: 1rem 1.15rem; min-width: 300px; max-width: 380px;';
+    card.innerHTML = `
+      <div style="font-size: 0.9rem; line-height: 1.45; white-space: pre-line; color: var(--text-primary); font-weight: 500;">${escapeHtml(message)}</div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+        <button type="button" class="btn btn-sm btn-secondary confirm-cancel-btn">${escapeHtml(cancelText)}</button>
+        <button type="button" class="btn btn-sm ${danger ? 'btn-danger' : 'btn-primary'} confirm-ok-btn">${escapeHtml(okText)}</button>
+      </div>
+    `;
+
+    const cleanup = (result) => {
+      card.remove();
+      resolve(result);
+    };
+
+    card.querySelector('.confirm-cancel-btn')?.addEventListener('click', () => cleanup(false));
+    card.querySelector('.confirm-ok-btn')?.addEventListener('click', () => cleanup(true));
+    container.prepend(card);
+  });
+};
+
 window.onBrandClick = function() {
   if (window.appState.role === 'admin') {
     switchTab('admin');

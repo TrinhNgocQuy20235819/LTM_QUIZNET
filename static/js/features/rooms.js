@@ -194,11 +194,11 @@ function initRoomsTab() {
     const allowedUsers = Array.from(crSelectedUsers);
 
     if (easy + medium + hard <= 0) {
-      alert('Vui lòng thiết lập ít nhất 1 câu hỏi!');
+      window.showToast('Vui lòng thiết lập ít nhất 1 câu hỏi!', 'warning');
       return;
     }
     if (allowedUsers.length === 0) {
-      alert('Vui lòng chọn ít nhất 1 sinh viên trong danh sách được phép thi!');
+      window.showToast('Vui lòng chọn ít nhất 1 sinh viên trong danh sách được phép thi!', 'warning');
       return;
     }
 
@@ -244,7 +244,7 @@ function initRoomsTab() {
         joinRoom(res.room_code);
       }
     } catch (err) {
-      alert((crEditingRoomId !== null ? 'Lỗi cập nhật phòng: ' : 'Lỗi tạo phòng: ') + err.message);
+      window.showToast((crEditingRoomId !== null ? 'Lỗi cập nhật phòng: ' : 'Lỗi tạo phòng: ') + err.message, 'error');
     }
   });
 
@@ -382,13 +382,13 @@ function renderRoomsList(rooms) {
 }
 
 window.handleDeleteRoom = async function(roomCode) {
-  if (!confirm(`Bạn có chắc chắn muốn xóa phòng thi #${roomCode} không?`)) return;
+  if (!(await window.showConfirm(`Bạn có chắc chắn muốn xóa phòng thi #${roomCode} không?`, { okText: 'Xóa', danger: true }))) return;
   try {
     await API.deleteRoom(roomCode);
     window.showToast(`Đã xóa phòng thi #${roomCode}`, 'success');
     loadRoomsREST();
   } catch (err) {
-    alert(err.message);
+    window.showToast(err.message, 'error');
   }
 };
 

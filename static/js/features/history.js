@@ -145,7 +145,7 @@ window.viewHistoryDetail = async function(historyId) {
       showExamDetailsModal(`${res.title} — Thí sinh: ${res.user_name}`, res.details.questions);
     }
   } catch (err) {
-    alert(err.message);
+    window.showToast(err.message, 'error');
   }
 };
 

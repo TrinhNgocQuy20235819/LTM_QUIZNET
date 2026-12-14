@@ -290,7 +290,7 @@ class ExamEngine {
       if (unAns > 0) {
         confirmMsg += `\n⚠️ Chú ý: Còn ${unAns} câu bạn chưa trả lời!`;
       }
-      if (!confirm(confirmMsg)) {
+      if (!(await window.showConfirm(confirmMsg, { okText: 'Nộp bài' }))) {
         return;
       }
     }
@@ -326,7 +326,7 @@ class ExamEngine {
           this.showPracticeResultModal(result);
         }
       } catch (err) {
-        alert('Lỗi nộp bài luyện tập: ' + err.message);
+        window.showToast('Lỗi nộp bài luyện tập: ' + err.message, 'error');
       }
     }
   }

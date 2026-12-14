@@ -11,8 +11,8 @@ function initRoomLobby() {
     wsClient.studentBeginExam();
   });
 
-  document.getElementById('btn-host-end-exam')?.addEventListener('click', () => {
-    if (confirm('Bạn có chắc chắn muốn KẾT THÚC phòng thi ngay bây giờ? Tất cả bài làm của sinh viên sẽ được tự động thu và chấm điểm theo đề riêng.')) {
+  document.getElementById('btn-host-end-exam')?.addEventListener('click', async () => {
+    if (await window.showConfirm('Bạn có chắc chắn muốn KẾT THÚC phòng thi ngay bây giờ? Tất cả bài làm của sinh viên sẽ được tự động thu và chấm điểm theo đề riêng.', { okText: 'Kết thúc', danger: true })) {
       wsClient.hostEndExam();
     }
   });
@@ -71,7 +71,7 @@ function initRoomLobby() {
     const pubScores = document.getElementById('pub-opt-scores')?.checked || false;
     const pubDetails = document.getElementById('pub-opt-details')?.checked || false;
     if (!pubScores && !pubDetails) {
-      alert('Vui lòng chọn ít nhất 1 mục để công bố!');
+      window.showToast('Vui lòng chọn ít nhất 1 mục để công bố!', 'warning');
       return;
     }
 
@@ -81,7 +81,7 @@ function initRoomLobby() {
       window.showToast('Đã công bố kết quả cho thí sinh!', 'success');
       loadHostRoomMonitor(rid);
     } catch (err) {
-      alert(err.message);
+      window.showToast(err.message, 'error');
     }
   });
 
@@ -97,28 +97,28 @@ function initRoomLobby() {
   document.getElementById('btn-host-end-exam-lobby')?.addEventListener('click', async () => {
     const rid = wsClient.currentRoomCode;
     if (!rid) return;
-    if (!confirm('Kết thúc kỳ thi ngay bây giờ? Tất cả thí sinh chưa nộp sẽ được tự động thu và chấm bài.')) return;
+    if (!(await window.showConfirm('Kết thúc kỳ thi ngay bây giờ? Tất cả thí sinh chưa nộp sẽ được tự động thu và chấm bài.', { okText: 'Kết thúc kỳ thi', danger: true }))) return;
     try {
       await API.endExam(rid);
       window.showToast('Đã kết thúc kỳ thi! Bây giờ bạn có thể Công bố kết quả.', 'success');
       renderLobbyWaitingRoom(rid, { ...window.appState.currentRoomInfo, status: 'finished' });
       loadHostRoomMonitor(rid);
     } catch (err) {
-      alert(err.message);
+      window.showToast(err.message, 'error');
     }
   });
 
   document.getElementById('btn-host-close-room')?.addEventListener('click', async () => {
     const rid = wsClient.currentRoomCode;
     if (!rid) return;
-    if (!confirm('Đóng hẳn phòng thi này? Sau khi đóng, sinh viên sẽ không thể vào phòng này nữa.')) return;
+    if (!(await window.showConfirm('Đóng hẳn phòng thi này? Sau khi đóng, sinh viên sẽ không thể vào phòng này nữa.', { okText: 'Đóng phòng', danger: true }))) return;
     try {
       await API.closeRoom(rid);
       window.showToast('Đã đóng phòng thi!', 'success');
       wsClient.disconnectRoom();
       switchTab('rooms');
     } catch (err) {
-      alert(err.message);
+      window.showToast(err.message, 'error');
     }
   });
 }
@@ -198,7 +198,7 @@ window.joinRoom = function(roomCode) {
     },
 
     onError: (errMsg) => {
-      alert(errMsg);
+      window.showToast(errMsg, 'error');
       switchTab('rooms');
     }
   });
@@ -426,7 +426,7 @@ window.viewStudentExamDetail = async function(roomId, userId, studentName) {
       showExamDetailsModal(`Bài làm của ${studentName} — Điểm: ${Number(res.score || 0).toFixed(1)}`, res.details);
     }
   } catch (err) {
-    alert(err.message);
+    window.showToast(err.message, 'error');
   }
 };
 
@@ -508,7 +508,7 @@ window.viewFinishedRoomResults = async function(roomCode) {
     const res = await API.getRoomResults(roomCode);
     renderExamFinishedScreen(roomCode, res.leaderboard || res.results || [], null);
   } catch (err) {
-    alert(err.message);
+    window.showToast(err.message, 'error');
   }
 };
 
@@ -559,7 +559,7 @@ window.viewMySubmittedRoomResult = async function(roomId) {
     const res = await API.getMyRoomResult(roomId);
     renderMyExamResultScreen(res);
   } catch (err) {
-    alert(err.message);
+    window.showToast(err.message, 'error');
   }
 };
 

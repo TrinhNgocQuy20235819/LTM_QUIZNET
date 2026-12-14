@@ -24,7 +24,7 @@ function initAuthSystem() {
         window.showToast(`Xin chào ${res.user.full_name || res.user.username}!`, 'success');
       }
     } catch (err) {
-      alert(err.message);
+      window.showToast(err.message, 'error');
     }
   });
 
@@ -41,7 +41,7 @@ function initAuthSystem() {
         window.showToast('Đăng ký và đăng nhập tài khoản Sinh viên thành công!', 'success');
       }
     } catch (err) {
-      alert(err.message);
+      window.showToast(err.message, 'error');
     }
   });
 }
@@ -75,7 +75,7 @@ window.quickLogin = async function(username, password) {
       window.showToast(`Đã đăng nhập với quyền ${roleVN}: ${res.user.full_name || res.user.username}`, 'success');
     }
   } catch (err) {
-    alert('Lỗi đăng nhập nhanh: ' + err.message);
+    window.showToast('Lỗi đăng nhập nhanh: ' + err.message, 'error');
   }
 };
 

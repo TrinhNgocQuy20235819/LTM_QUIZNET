@@ -548,11 +548,19 @@ function renderMyExamResultScreen(res) {
   const lobbyView = document.getElementById('view-room-lobby');
   if (lobbyView) lobbyView.classList.add('active');
 
-  renderLobbyWaitingRoom(res.room_id, {
+  const lobbyPatch = {
     room_id: res.room_id,
     room_name: res.room_name,
     is_host: false
-  });
+  };
+  if (res.status) lobbyPatch.status = res.status;
+  if (res.host_name) lobbyPatch.host_name = res.host_name;
+  if (res.duration_minutes) lobbyPatch.duration_minutes = res.duration_minutes;
+  if (res.total_questions) lobbyPatch.total_questions = res.total_questions;
+  if (res.started_at !== undefined) lobbyPatch.started_at = res.started_at;
+  if (res.ended_at !== undefined) lobbyPatch.ended_at = res.ended_at;
+
+  renderLobbyWaitingRoom(res.room_id, lobbyPatch);
   switchStudentRoomTab('result');
 
   document.getElementById('sv-res-total-q').textContent = `${res.total_questions || 0} câu`;
@@ -561,17 +569,45 @@ function renderMyExamResultScreen(res) {
   const dur = Number(res.duration_seconds || 0);
   document.getElementById('sv-res-duration').textContent = `${Math.floor(dur / 60)}p ${dur % 60}s`;
 
+  const scoreCard = document.getElementById('sv-res-score-card');
   const scoreLocked = document.getElementById('sv-res-score-locked');
   const scoreUnlocked = document.getElementById('sv-res-score-unlocked');
+  const scoreValEl = document.getElementById('sv-res-score-val');
+
   if (res.scores_published) {
+    const scoreNum = Number(res.score || 0);
+    let scoreColor = '#ef4444';
+    let scoreBg = 'rgba(239, 68, 68, 0.08)';
+    let scoreBorder = 'rgba(239, 68, 68, 0.35)';
+    if (scoreNum >= 8.0) {
+      scoreColor = '#10b981';
+      scoreBg = 'rgba(16, 185, 129, 0.08)';
+      scoreBorder = 'rgba(16, 185, 129, 0.35)';
+    } else if (scoreNum >= 5.0) {
+      scoreColor = '#f59e0b';
+      scoreBg = 'rgba(245, 158, 11, 0.08)';
+      scoreBorder = 'rgba(245, 158, 11, 0.35)';
+    }
+
     if (scoreLocked) scoreLocked.style.display = 'none';
     if (scoreUnlocked) scoreUnlocked.style.display = 'block';
-    document.getElementById('sv-res-score-val').textContent = Number(res.score || 0).toFixed(1);
-    document.getElementById('sv-res-score-breakdown').textContent =
-      `Đúng: ${res.correct_count || 0} câu • Sai: ${res.wrong_count || 0} câu • Chưa làm: ${res.unanswered_count || 0} câu`;
+    if (scoreValEl) {
+      scoreValEl.textContent = scoreNum.toFixed(1);
+      scoreValEl.style.color = scoreColor;
+    }
+    if (scoreCard) {
+      scoreCard.style.background = scoreBg;
+      scoreCard.style.borderColor = scoreBorder;
+    }
+    document.getElementById('sv-res-score-breakdown').innerHTML =
+      `<span style="color:#10b981; font-weight:600;">Đúng: ${res.correct_count || 0}</span> • <span style="color:#ef4444; font-weight:600;">Sai: ${res.wrong_count || 0}</span>`;
   } else {
     if (scoreLocked) scoreLocked.style.display = 'block';
     if (scoreUnlocked) scoreUnlocked.style.display = 'none';
+    if (scoreCard) {
+      scoreCard.style.background = 'var(--bg-tertiary)';
+      scoreCard.style.borderColor = 'var(--card-border)';
+    }
   }
 
   const detLocked = document.getElementById('sv-res-details-locked');

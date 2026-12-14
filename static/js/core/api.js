@@ -69,8 +69,20 @@ const API = {
     );
   },
 
+  async updateQuestion(questionData) {
+    return await WSBridge.request(
+      'UPDATE_QUESTION',
+      questionData,
+      ['UPDATE_QUESTION_OK']
+    );
+  },
+
   async deleteQuestion(questionId) {
-    throw new Error('Backend C hiện chưa hỗ trợ xóa câu hỏi');
+    return await WSBridge.request(
+      'DELETE_QUESTION',
+      { id: questionId },
+      ['DELETE_QUESTION_OK']
+    );
   },
 
   async getStudentsList(className = 'all', course = 'all') {

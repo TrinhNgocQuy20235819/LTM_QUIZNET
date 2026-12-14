@@ -168,6 +168,11 @@ function renderPracticeQuestionsList(questions) {
   if (countEl) countEl.textContent = `${questions.length} câu hỏi`;
   if (!listContainer) return;
 
+  window.appState.practiceQuestionsMap = {};
+  (questions || []).forEach((q) => {
+    window.appState.practiceQuestionsMap[q.id] = q;
+  });
+
   if (!questions || questions.length === 0) {
     listContainer.innerHTML = `
       <div class="empty-state" style="padding:3rem; text-align:center; color:var(--text-muted);">
@@ -190,7 +195,7 @@ function renderPracticeQuestionsList(questions) {
     const optsHtml = opts.map((o) => {
       const isCorrect = q.correct_answer === o.key;
       return `
-        <div style="padding:0.55rem 0.75rem; border-radius:8px; border:1px solid ${isCorrect ? 'var(--emerald)' : 'var(--border)'}; background:${isCorrect ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.02)'}; color:${isCorrect ? 'var(--emerald)' : 'var(--text-primary)'}; font-size:0.9rem;">
+        <div style="padding:0.65rem 0.9rem; border-radius:8px; border:1px solid ${isCorrect ? 'var(--emerald)' : 'var(--border)'}; background:${isCorrect ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.02)'}; color:${isCorrect ? 'var(--emerald)' : 'var(--text-primary)'}; font-size:0.9rem;">
           <strong>${o.key}.</strong> ${escapeHtml(o.text || '')} ${isCorrect ? '✅' : ''}
         </div>`;
     }).join('');
@@ -209,20 +214,35 @@ function renderPracticeQuestionsList(questions) {
             <span class="diff-badge diff-${escapeHtml(q.difficulty || 'medium')}">${diffText}</span>
             <span style="font-size:0.8rem; color:var(--text-dim);">${escapeHtml(q.category || 'Chung')}</span>
           </div>
-          <span style="font-size:0.8rem; color:var(--text-muted); font-family:var(--font-mono);">ID: ${q.id}</span>
+          <div style="display:flex; align-items:center; gap:0.5rem;">
+            <span style="font-size:0.8rem; color:var(--text-muted); font-family:var(--font-mono); margin-right:0.25rem;">ID: ${q.id}</span>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="handleEditPracticeQuestion(${q.id})">✏️ Sửa</button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="handleDeleteQuestion(${q.id})">🗑️ Xóa</button>
+          </div>
         </div>
 
         <div style="font-size:1.02rem; font-weight:600; color:var(--text-primary); margin-bottom:0.9rem;">
           ${escapeHtml(q.content || '')}
         </div>
 
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.5rem;">
+        <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0.6rem;">
           ${optsHtml}
         </div>
         ${explainHtml}
       </div>`;
   }).join('');
 }
+
+window.handleEditPracticeQuestion = function(questionId) {
+  const q = window.appState.practiceQuestionsMap?.[questionId];
+  if (!q) {
+    window.showToast('Không tìm thấy dữ liệu câu hỏi để chỉnh sửa!', 'error');
+    return;
+  }
+  if (typeof window.openQuestionModal === 'function') {
+    window.openQuestionModal('edit', q);
+  }
+};
 
 function initPracticeTab() {
   refreshCategorySelects();
@@ -235,9 +255,13 @@ function initPracticeTab() {
   document.getElementById('input-search-practice-q')?.addEventListener('input', debounce(loadPracticeQuestions, 300));
 
   document.getElementById('btn-open-add-practice-q')?.addEventListener('click', () => {
-    window.appState.addQuestionPurpose = 'practice';
     refreshCategorySelects();
-    document.getElementById('modal-add-question')?.classList.add('active');
+    if (typeof window.openQuestionModal === 'function') {
+      window.openQuestionModal('add', 'practice');
+    } else {
+      window.appState.addQuestionPurpose = 'practice';
+      document.getElementById('modal-add-question')?.classList.add('active');
+    }
   });
 
   document.querySelectorAll('.pr-filter-pill').forEach((btn) => {

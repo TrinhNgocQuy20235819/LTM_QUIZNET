@@ -31,3 +31,12 @@ ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
+
+# C build artifacts & temp DB
+c_backend/*.o
+c_backend/quiznet_server
+*.db-journal
+*.db-wal
+*.db-shm
+backups/*.db
+.vscode/

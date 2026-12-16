@@ -173,7 +173,7 @@ class ExamEngine {
     this.updatePaletteCurrent();
   }
 
-  // Thí sinh chọn hoặc thay đổi một đáp án
+// Thí sinh chọn hoặc thay đổi một đáp án
   selectAnswer(questionIdStr, optionLetter) {
     this.answers[questionIdStr] = optionLetter;
 
@@ -197,8 +197,8 @@ class ExamEngine {
     this.updateProgress();
 
     // Nếu ở chế độ phòng thi mạng, gửi gói tin WebSocket tới Server để lưu trữ thời gian thực
-    if (this.mode === 'room' && window.wsClient) {
-      window.wsClient.updateAnswer(questionIdStr, optionLetter);
+    if (this.mode === 'room' && typeof wsClient !== 'undefined') {
+      wsClient.updateAnswer(questionIdStr, optionLetter);
     }
   }
 
@@ -277,7 +277,7 @@ class ExamEngine {
     }
   }
 
-  // Nộp bài thi (Người dùng chủ động nộp sớm hoặc hết giờ)
+// Nộp bài thi (Người dùng chủ động nộp sớm hoặc hết giờ)
   async submitExam(isManual = true) {
     if (this.isSubmitted) return;
 
@@ -305,8 +305,8 @@ class ExamEngine {
 
     if (this.mode === 'room') {
       // Chế độ phòng thi mạng: Gửi kết quả qua WebSocket
-      if (window.wsClient) {
-        window.wsClient.submitExam(this.answers);
+      if (typeof wsClient !== 'undefined') {
+        wsClient.submitExam(this.answers);
       }
       if (window.showToast) {
         window.showToast('Đã nộp bài thành công! Đang chờ kết quả từ Server...', 'success');

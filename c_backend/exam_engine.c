@@ -103,7 +103,7 @@ cJSON *exam_grade_participant(ExamRoom *r, RoomParticipant *p, int save_to_db) {
             snprintf(title, sizeof(title), "Phòng thi: %s (%s)", r->room_name, r->room_code);
 
             cJSON *hist_detail = cJSON_CreateObject();
-            cJSON_AddItemReferenceToObject(hist_detail, "questions", details);
+            cJSON_AddItemToObject(hist_detail, "questions", cJSON_Duplicate(details, 1));
             cJSON_AddStringToObject(hist_detail, "room_code", r->room_code);
             cJSON_AddStringToObject(hist_detail, "room_name", r->room_name);
             char *detail_str = cJSON_PrintUnformatted(hist_detail);
@@ -219,6 +219,7 @@ void exam_ws_update_answer(ClientSession *c, ExamRoom *r, RoomParticipant *p, cJ
         ws_send_json(c->sock_fd, ack);
         cJSON_Delete(ack);
     }
+    
 }
 
 // Xử lý nộp bài sớm: chấm điểm ngay và tự kết thúc phòng nếu toàn bộ SV đã nộp
@@ -255,7 +256,7 @@ void exam_ws_submit_exam(ClientSession *c, ExamRoom *r, RoomParticipant *p, cJSO
     cJSON_AddNumberToObject(sub_res, "score", p->score);
     cJSON_AddNumberToObject(sub_res, "correct_count", p->correct_count);
     cJSON_AddNumberToObject(sub_res, "total_questions", p->total_questions);
-    cJSON_AddItemReferenceToObject(sub_res, "details", cJSON_GetObjectItemCaseSensitive(grade_info, "details"));
+    cJSON_AddItemToObject(sub_res, "details", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(grade_info, "details"), 1));
     char msg_buf[128];
     snprintf(msg_buf, sizeof(msg_buf), "Nộp bài thành công! Bạn trả lời đúng %d/%d câu.", p->correct_count, p->total_questions);
     cJSON_AddStringToObject(sub_res, "message", msg_buf);
@@ -443,7 +444,7 @@ void api_practice_submit(int fd, const char *body) {
     char title[128];
     snprintf(title, sizeof(title), "Luyện tập (%d câu hỏi)", total_q);
     cJSON *hist_detail = cJSON_CreateObject();
-    cJSON_AddItemReferenceToObject(hist_detail, "questions", details);
+    cJSON_AddItemToObject(hist_detail, "questions", cJSON_Duplicate(details, 1));
     char *detail_str = cJSON_PrintUnformatted(hist_detail);
 
     const char *ins_sql =

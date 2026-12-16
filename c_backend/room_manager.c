@@ -486,6 +486,7 @@ void room_start_exam(ExamRoom *r) {
 }
 
 // Kết thúc phòng thi: tự chấm các thí sinh chưa nộp và gửi bảng xếp hạng EXAM_FINISHED
+// Kết thúc phòng thi: tự chấm các thí sinh chưa nộp và gửi bảng xếp hạng EXAM_FINISHED
 void room_end_exam(ExamRoom *r, const char *reason) {
     if (!r || strcmp(r->status, "finished") == 0) return;
 
@@ -517,7 +518,7 @@ void room_end_exam(ExamRoom *r, const char *reason) {
             cJSON_AddStringToObject(msg, "type", "EXAM_FINISHED");
             cJSON_AddStringToObject(msg, "reason", reason ? reason : "HOST_ENDED");
             cJSON_AddStringToObject(msg, "room_code", r->room_code);
-            cJSON_AddItemReferenceToObject(msg, "leaderboard", leaderboard);
+            cJSON_AddItemToObject(msg, "leaderboard", cJSON_Duplicate(leaderboard, 1));
             cJSON_AddItemToObject(msg, "personal_result", g_info);
             ws_send_json(p->ws_fd, msg);
             cJSON_Delete(msg);
@@ -583,6 +584,8 @@ void room_ws_on_connect(ClientSession *c, const char *room_code, const char *use
     RoomParticipant *p = room_find_or_add_participant(r, user_name, is_host);
     if (!p) return;
     p->ws_fd = c->sock_fd;
+    snprintf(c->username, sizeof(c->username), "%s", user_name);
+    snprintf(c->room_code, sizeof(c->room_code), "%s", r->room_code);
 
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(g_db, "INSERT OR IGNORE INTO room_participants (room_code, user_name) VALUES (?, ?);", -1, &stmt, NULL) == SQLITE_OK) {
@@ -628,9 +631,10 @@ void room_ws_on_message(ClientSession *c, const char *json_text) {
 
     RoomParticipant *p = NULL;
     for (int i = 0; i < MAX_PARTICIPANTS; i++) {
-        if (r->participants[i].used && strcmp(r->participants[i].user_name, c->username) == 0) {
+        if (r->participants[i].used &&
+            (r->participants[i].ws_fd == c->sock_fd || strcmp(r->participants[i].user_name, c->username) == 0)) {
             p = &r->participants[i];
-            break;
+        break;
         }
     }
     if (!p) return;

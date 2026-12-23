@@ -70,6 +70,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (window.appState.user) {
     applyUserSession(window.appState.user);
+
+    // Nếu vừa F5 giữa lúc đang thi phòng -> quay thẳng lại phòng thi thay vì ở màn hình chính
+    const savedRaw = sessionStorage.getItem('active_exam_room');
+    if (savedRaw && typeof examEngine !== 'undefined') {
+      try {
+        const saved = JSON.parse(savedRaw);
+        if (saved && saved.roomCode) {
+          joinRoom(saved.roomCode);
+        }
+      } catch (e) {
+        sessionStorage.removeItem('active_exam_room');
+      }
+    }
   } else {
     openAuthModal();
   }
@@ -529,10 +542,12 @@ window.joinRoom = function(roomCode) {
     },
 
     onExamFinished: (msg) => {
+      sessionStorage.removeItem('active_exam_room');
       renderExamFinishedScreen(msg.room_code, msg.leaderboard, msg.personal_result);
     },
 
     onError: (errMsg) => {
+      sessionStorage.removeItem('active_exam_room');
       alert(errMsg);
       switchTab('rooms');
     }

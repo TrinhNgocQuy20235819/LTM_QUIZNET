@@ -5,6 +5,10 @@
 
 class WebSocketClient {
   constructor() {
+    this.isPageUnloading = false;
+    window.addEventListener('beforeunload', () => {
+      this.isPageUnloading = true;
+    });
     this.lobbyWs = null;
     this.roomWs = null;
     this.currentRoomCode = null;
@@ -92,6 +96,26 @@ class WebSocketClient {
 
     this.roomWs.onclose = () => {
       console.log('[WS ROOM] Đã đóng kết nối phòng thi');
+
+      // Nếu người dùng đang F5/reload trang thì KHÔNG đẩy về màn hình chờ
+      if (this.isPageUnloading) return;
+
+      // Nếu mất kết nối thật trong lúc đang thi phòng -> đưa ngay về màn hình chờ
+      if (sessionStorage.getItem('active_exam_room')) {
+        if (typeof examEngine !== 'undefined' && typeof examEngine.stopTimer === 'function') {
+          examEngine.stopTimer();
+        }
+        document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
+        const waitView = document.getElementById('view-room-lobby');
+        if (waitView) waitView.classList.add('active');
+
+        if (window.showToast) {
+          window.showToast('Mất kết nối tới phòng thi! Bạn đã được đưa về màn hình chờ.', 'warning');
+        } else {
+          alert('Mất kết nối tới phòng thi! Bạn đã được đưa về màn hình chờ.');
+        }
+      }
+
       if (callbacks.onDisconnected) callbacks.onDisconnected();
     };
   }

@@ -70,6 +70,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (window.appState.user) {
     applyUserSession(window.appState.user);
+
+    // Nếu vừa F5 giữa lúc đang thi phòng -> quay thẳng lại phòng thi thay vì ở màn hình chính
+    const savedRaw = sessionStorage.getItem('active_exam_room');
+    if (savedRaw && typeof examEngine !== 'undefined') {
+      try {
+        const saved = JSON.parse(savedRaw);
+        if (saved && saved.roomCode) {
+          joinRoom(saved.roomCode);
+        }
+      } catch (e) {
+        sessionStorage.removeItem('active_exam_room');
+      }
+    }
   } else {
     openAuthModal();
   }
@@ -529,10 +542,12 @@ window.joinRoom = function(roomCode) {
     },
 
     onExamFinished: (msg) => {
+      sessionStorage.removeItem('active_exam_room');
       renderExamFinishedScreen(msg.room_code, msg.leaderboard, msg.personal_result);
     },
 
     onError: (errMsg) => {
+      sessionStorage.removeItem('active_exam_room');
       alert(errMsg);
       switchTab('rooms');
     }
@@ -620,7 +635,7 @@ function renderExamFinishedScreen(roomCode, leaderboard, personalResult = null) 
           <tr style="${isMe ? 'background: rgba(99,102,241,0.15);' : ''}">
             <td>${rankBadge}</td>
             <td>
-              <strong style="color: ${isMe ? '#a5b4fc' : '#fff'};">
+              <strong style="color: ${isMe ? '#4f46e5' : 'var(--text-main)'};">
                 ${escapeHtml(item.user_name)} ${isMe ? '(Bạn)' : ''}
               </strong>
             </td>
@@ -1005,43 +1020,60 @@ function showExamDetailsModal(title, questions) {
 
   if (container) {
     container.innerHTML = questions.map((q, idx) => {
-      const isCorrect = q.is_correct;
-      const userAns = q.user_answer || 'Chưa trả lời';
-      const correctAns = q.correct_answer;
+      const isCorrect = Boolean(q.is_correct);
+      const userAns = (q.user_answer && q.user_answer.trim() !== '') ? q.user_answer.trim().toUpperCase() : '';
+      const correctAns = (q.correct_answer || '').trim().toUpperCase();
+
+      const renderOpt = (letter, text) => {
+        const isRightOpt = (correctAns === letter);
+        const isPickedOpt = (userAns === letter);
+        let bg = 'rgba(255,255,255,0.04)';
+        let border = 'transparent';
+        if (isRightOpt) {
+          bg = 'rgba(16,185,129,0.22)';
+          border = '#10b981';
+        } else if (isPickedOpt && !isCorrect) {
+          bg = 'rgba(239,68,68,0.22)';
+          border = '#ef4444';
+        }
+        const tag = isPickedOpt
+          ? (isCorrect ? ' ✅ (Bạn đã chọn)' : ' ❌ (Bạn đã chọn)')
+          : (isRightOpt ? ' ✔️ (Đáp án đúng)' : '');
+        return `
+          <div style="padding:0.55rem 0.75rem; border-radius:var(--radius-sm); background:${bg}; border:1px solid ${border};">
+            <strong>${letter}.</strong> ${escapeHtml(text)}<span style="font-weight:600;">${tag}</span>
+          </div>
+        `;
+      };
 
       return `
-        <div style="background:rgba(0,0,0,0.3); border:1px solid ${isCorrect ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}; border-radius:var(--radius-md); padding:1.25rem; margin-bottom:1rem;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+        <div style="background:rgba(15,23,42,0.55); border:1px solid ${isCorrect ? 'rgba(16,185,129,0.4)' : 'rgba(239,68,68,0.4)'}; border-radius:var(--radius-md); padding:1.25rem; margin-bottom:1rem; color:#f8fafc;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; gap:0.5rem;">
             <div style="display:flex; align-items:center; gap:0.5rem;">
               <span class="question-badge-num">Câu ${idx + 1}</span>
               <span class="status-pill ${isCorrect ? 'status-in_progress' : 'status-waiting'}">
                 ${isCorrect ? '✅ Trả lời đúng' : '❌ Trả lời sai'}
               </span>
+              <span style="font-size:0.82rem; color:#cbd5e1;">
+                (Bạn chọn: <strong>${userAns || 'Chưa chọn'}</strong> | Đáp án đúng: <strong style="color:#34d399;">${correctAns}</strong>)
+              </span>
             </div>
-            <span style="font-size:0.85rem; color:var(--text-dim);">${escapeHtml(q.category || '')}</span>
+            <span style="font-size:0.85rem; color:#94a3b8;">${escapeHtml(q.category || '')}</span>
           </div>
 
-          <div style="font-weight:600; color:#fff; margin-bottom:1rem;">
+          <div style="font-weight:600; color:#ffffff; margin-bottom:1rem;">
             ${escapeHtml(q.content)}
           </div>
 
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem; margin-bottom:0.75rem; font-size:0.88rem;">
-            <div style="padding:0.5rem 0.75rem; border-radius:var(--radius-sm); background:${correctAns === 'A' ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.03)'}; border:1px solid ${correctAns === 'A' ? 'var(--success)' : 'transparent'};">
-              <strong>A.</strong> ${escapeHtml(q.option_a)} ${userAns === 'A' ? '👈 (Đã chọn)' : ''}
-            </div>
-            <div style="padding:0.5rem 0.75rem; border-radius:var(--radius-sm); background:${correctAns === 'B' ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.03)'}; border:1px solid ${correctAns === 'B' ? 'var(--success)' : 'transparent'};">
-              <strong>B.</strong> ${escapeHtml(q.option_b)} ${userAns === 'B' ? '👈 (Đã chọn)' : ''}
-            </div>
-            <div style="padding:0.5rem 0.75rem; border-radius:var(--radius-sm); background:${correctAns === 'C' ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.03)'}; border:1px solid ${correctAns === 'C' ? 'var(--success)' : 'transparent'};">
-              <strong>C.</strong> ${escapeHtml(q.option_c)} ${userAns === 'C' ? '👈 (Đã chọn)' : ''}
-            </div>
-            <div style="padding:0.5rem 0.75rem; border-radius:var(--radius-sm); background:${correctAns === 'D' ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.03)'}; border:1px solid ${correctAns === 'D' ? 'var(--success)' : 'transparent'};">
-              <strong>D.</strong> ${escapeHtml(q.option_d)} ${userAns === 'D' ? '👈 (Đã chọn)' : ''}
-            </div>
+            ${renderOpt('A', q.option_a)}
+            ${renderOpt('B', q.option_b)}
+            ${renderOpt('C', q.option_c)}
+            ${renderOpt('D', q.option_d)}
           </div>
 
           ${q.explanation ? `
-            <div style="background:rgba(99,102,241,0.08); border-left:3px solid var(--primary); padding:0.5rem 0.75rem; font-size:0.82rem; color:var(--text-muted); border-radius:0 var(--radius-sm) var(--radius-sm) 0;">
+            <div style="background:rgba(99,102,241,0.12); border-left:3px solid var(--primary); padding:0.5rem 0.75rem; font-size:0.82rem; color:#e2e8f0; border-radius:0 var(--radius-sm) var(--radius-sm) 0;">
               💡 <strong>Lời giải:</strong> ${escapeHtml(q.explanation)}
             </div>
           ` : ''}

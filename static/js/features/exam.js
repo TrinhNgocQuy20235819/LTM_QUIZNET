@@ -20,51 +20,22 @@ class ExamEngine {
     this.startTime = null;
   }
 
-  // Lưu trạng thái phòng thi vào sessionStorage để F5 vẫn ở trong phòng
+  // Lưu phòng đang thi vào sessionStorage để giữ trạng thái khi F5
   saveActiveRoomState() {
     if (this.mode !== 'room' || !this.roomCode) return;
-    const state = {
-      roomCode: this.roomCode,
-      roomName: this.roomName,
-      questions: this.questions,
-      answers: this.answers,
-      durationSeconds: this.totalDurationSeconds,
-      endTime: Date.now() + this.remainingSeconds * 1000
-    };
-    sessionStorage.setItem('active_exam_room', JSON.stringify(state));
+    try {
+      sessionStorage.setItem('active_exam_room', JSON.stringify({
+        roomCode: String(this.roomCode),
+        roomName: this.roomName || '',
+        endTime: Date.now() + Math.max(0, this.remainingSeconds) * 1000
+      }));
+    } catch (_) {}
   }
 
-  // Dừng đồng hồ đếm ngược an toàn (dùng khi mất kết nối)
   stopTimer() {
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
       this.timerInterval = null;
-    }
-  }
-
-  // Khôi phục giao diện làm bài ngay sau khi reload (F5)
-  restoreActiveRoomIfAny() {
-    const raw = sessionStorage.getItem('active_exam_room');
-    if (!raw) return false;
-    try {
-      const saved = JSON.parse(raw);
-      const remaining = Math.max(0, Math.floor((saved.endTime - Date.now()) / 1000));
-      if (!saved.roomCode || !saved.questions || saved.questions.length === 0) {
-        sessionStorage.removeItem('active_exam_room');
-        return false;
-      }
-      this.initExam({
-        mode: 'room',
-        questions: saved.questions,
-        durationSeconds: remaining,
-        roomCode: saved.roomCode,
-        roomName: saved.roomName || '',
-        initialAnswers: saved.answers || {}
-      });
-      return true;
-    } catch (e) {
-      sessionStorage.removeItem('active_exam_room');
-      return false;
     }
   }
 
@@ -109,8 +80,8 @@ class ExamEngine {
     this.startTimer();
     this.updateProgress();
     if (mode === 'room' && roomCode) {
-    this.saveActiveRoomState();
-}
+      this.saveActiveRoomState();
+    }
   }
 
   // Khởi động đồng hồ đếm ngược
@@ -224,7 +195,7 @@ class ExamEngine {
     this.updatePaletteCurrent();
   }
 
-// Thí sinh chọn hoặc thay đổi một đáp án
+  // Thí sinh chọn hoặc thay đổi một đáp án
   selectAnswer(questionIdStr, optionLetter) {
     this.answers[questionIdStr] = optionLetter;
 
@@ -246,12 +217,16 @@ class ExamEngine {
     }
 
     this.updateProgress();
-    if (this.mode === 'room') {
-      this.saveActiveRoomState();
-    }
+
     // Nếu ở chế độ phòng thi mạng, gửi gói tin WebSocket tới Server để lưu trữ thời gian thực
-    if (this.mode === 'room' && typeof wsClient !== 'undefined') {
-      wsClient.updateAnswer(questionIdStr, optionLetter);
+    if (this.mode === 'room' && window.wsClient) {
+      window.wsClient.updateAnswer(questionIdStr, optionLetter);
+    } else if (this.mode === 'practice' && this.roomCode && typeof WSBridge !== 'undefined') {
+      WSBridge.request('UPDATE_ANSWER', {
+        room_id: Number(this.roomCode),
+        question_id: Number(questionIdStr),
+        answer: optionLetter
+      }, ['ANSWER_ACK']).catch(() => {});
     }
   }
 
@@ -330,7 +305,7 @@ class ExamEngine {
     }
   }
 
-// Nộp bài thi (Người dùng chủ động nộp sớm hoặc hết giờ)
+  // Nộp bài thi (Người dùng chủ động nộp sớm hoặc hết giờ)
   async submitExam(isManual = true) {
     if (this.isSubmitted) return;
 
@@ -343,7 +318,7 @@ class ExamEngine {
       if (unAns > 0) {
         confirmMsg += `\n⚠️ Chú ý: Còn ${unAns} câu bạn chưa trả lời!`;
       }
-      if (!confirm(confirmMsg)) {
+      if (!(await window.showConfirm(confirmMsg, { okText: 'Nộp bài' }))) {
         return;
       }
     }
@@ -352,37 +327,35 @@ class ExamEngine {
     if (this.mode === 'room') {
       sessionStorage.removeItem('active_exam_room');
     }
-    if (this.timerInterval) {
-      clearInterval(this.timerInterval);
-      this.timerInterval = null;
-    }
+    this.stopTimer();
 
     const durationSeconds = Math.max(1, Math.round((Date.now() - this.startTime) / 1000));
 
     if (this.mode === 'room') {
       // Chế độ phòng thi mạng: Gửi kết quả qua WebSocket
-      if (typeof wsClient !== 'undefined') {
-        wsClient.submitExam(this.answers);
-      }
-      if (window.showToast) {
-        window.showToast('Đã nộp bài thành công! Đang chờ kết quả từ Server...', 'success');
+      const ok = window.wsClient ? await window.wsClient.submitExam(this.answers) : false;
+      if (!ok) {
+        this.isSubmitted = false;
+      } else if (window.showToast) {
+        window.showToast('Đã nộp bài thành công!', 'success');
       }
     } else {
-      // Chế độ luyện tập: Gửi REST API và nhận kết quả chi tiết tức thì
+      // Chế độ luyện tập: Gửi SUBMIT_EXAM qua WebSocket và nhận kết quả chi tiết tức thì
       try {
         const payload = {
-          user_name: window.appState ? window.appState.userName : 'Học Viên',
-          question_ids: this.questions.map(q => q.id),
+          room_id: Number(this.roomCode),
           answers: this.answers,
           duration_seconds: durationSeconds
         };
 
         const result = await API.submitPractice(payload);
-        if (result.success) {
+        if (result && result.score !== undefined) {
           this.showPracticeResultModal(result);
+          if (typeof loadPracticeRooms === 'function') loadPracticeRooms();
         }
       } catch (err) {
-        alert('Lỗi nộp bài luyện tập: ' + err.message);
+        this.isSubmitted = false;
+        window.showToast('Lỗi nộp bài luyện tập: ' + err.message, 'error');
       }
     }
   }
@@ -392,9 +365,14 @@ class ExamEngine {
     const modal = document.getElementById('modal-practice-result');
     if (!modal) return;
 
-    document.getElementById('pr-score-display').textContent = result.score.toFixed(1);
-    document.getElementById('pr-correct-display').textContent = `${result.correct_count}/${result.total_questions}`;
-    document.getElementById('pr-pct-display').textContent = `${result.percentage}%`;
+    const scoreVal = Number(result.score || 0);
+    const pct = result.total_questions > 0
+      ? Math.round((Number(result.correct_count || 0) / result.total_questions) * 100)
+      : 0;
+
+    document.getElementById('pr-score-display').textContent = scoreVal.toFixed(1);
+    document.getElementById('pr-correct-display').textContent = `${result.correct_count || 0}/${result.total_questions || 0}`;
+    document.getElementById('pr-pct-display').textContent = `${pct}%`;
 
     // Nhận xét
     let evalText = 'Cần nỗ lực hơn nữa!';
@@ -412,3 +390,13 @@ class ExamEngine {
 
 // Khởi tạo instance toàn cục
 const examEngine = new ExamEngine();
+
+// Phát hiện chuyển tab khi đang làm bài thi phòng
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && examEngine.mode === 'room' && !examEngine.isSubmitted && examEngine.roomCode) {
+    const viewExam = document.getElementById('view-exam');
+    if (viewExam && viewExam.classList.contains('active') && window.wsClient) {
+      window.wsClient.sendCmd('TAB_SWITCH', { room_id: Number(examEngine.roomCode) });
+    }
+  }
+});

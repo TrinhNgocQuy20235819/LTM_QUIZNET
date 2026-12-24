@@ -82,6 +82,13 @@ window.showConfirm = function(message, { okText = 'Xác nhận', cancelText = 'H
 };
 
 window.onBrandClick = function() {
+  if (typeof window.isExamRoomActive === 'function' && window.isExamRoomActive()) {
+    if (window.wsClient && examEngine.roomCode) {
+      window.wsClient.sendCmd('TAB_SWITCH', { room_id: Number(examEngine.roomCode) });
+    }
+    window.showToast('⚠️ Bạn đang làm bài thi! Hãy nộp bài trước khi rời màn hình thi (đã ghi nhận chuyển tab).', 'warning');
+    return;
+  }
   if (window.appState.role === 'admin') {
     switchTab('admin');
   } else {

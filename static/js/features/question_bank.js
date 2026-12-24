@@ -3,17 +3,30 @@
  */
 
 function refreshCategorySelects() {
-  API.getCategories().then(res => {
-    if (!res.categories) return;
-    const opts = res.categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  API.getCategories('all').then(res => {
+    const cats = res.categories || [];
+    const opts = cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    const filterCat = document.getElementById('filter-bank-cat');
+    if (filterCat) {
+      const prev = filterCat.value;
+      filterCat.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
+      if (prev && (prev === 'all' || cats.includes(prev))) filterCat.value = prev;
+    }
+    const datalist = document.getElementById('category-suggestions-list');
+    if (datalist) datalist.innerHTML = opts;
+  });
+
+  API.getCategories('practice').then(res => {
+    const cats = res.categories || [];
+    const opts = cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
     const practiceSelect = document.getElementById('practice-category-select');
     const prQFilterCat = document.getElementById('pr-q-filter-cat');
-    const filterCat = document.getElementById('filter-bank-cat');
-    const modalCat = document.getElementById('new-q-category');
     if (practiceSelect) practiceSelect.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
-    if (prQFilterCat) prQFilterCat.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
-    if (filterCat) filterCat.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
-    if (modalCat && opts.length > 0) modalCat.innerHTML = opts;
+    if (prQFilterCat) {
+      const prevPr = prQFilterCat.value;
+      prQFilterCat.innerHTML = '<option value="all">Tất cả chủ đề</option>' + opts;
+      if (prevPr && (prevPr === 'all' || cats.includes(prevPr))) prQFilterCat.value = prevPr;
+    }
   });
 }
 
@@ -23,6 +36,8 @@ window.openQuestionModal = function(mode = 'add', payload = null) {
   const titleEl = document.getElementById('modal-question-title');
   const submitBtn = document.getElementById('btn-save-question');
   if (!modal || !form) return;
+
+  refreshCategorySelects();
 
   if (mode === 'edit' && payload) {
     window.appState.editingQuestionId = payload.id;
@@ -39,17 +54,8 @@ window.openQuestionModal = function(mode = 'add', payload = null) {
     document.getElementById('new-q-diff').value = payload.difficulty || 'medium';
     document.getElementById('new-q-explain').value = payload.explanation || '';
 
-    const catSelect = document.getElementById('new-q-category');
-    if (catSelect && payload.category) {
-      const hasOpt = Array.from(catSelect.options).some((o) => o.value === payload.category);
-      if (!hasOpt) {
-        const opt = document.createElement('option');
-        opt.value = payload.category;
-        opt.textContent = payload.category;
-        catSelect.appendChild(opt);
-      }
-      catSelect.value = payload.category;
-    }
+    const catInput = document.getElementById('new-q-category');
+    if (catInput) catInput.value = payload.category || '';
   } else {
     form.reset();
     window.appState.editingQuestionId = null;
@@ -77,6 +83,8 @@ function initQuestionBankTab() {
     }
     window.openQuestionModal('add', 'exam');
   });
+
+  initImportQuestionsModal();
 
   document.getElementById('form-add-question')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -221,6 +229,7 @@ window.handleDeleteQuestion = async function(questionId) {
   try {
     await API.deleteQuestion(questionId);
     window.showToast(`Đã xóa câu hỏi #${questionId}`, 'success');
+    refreshCategorySelects();
     if (window.appState.activeTab === 'practice' && typeof loadPracticeQuestions === 'function') {
       loadPracticeQuestions();
     } else {
@@ -230,3 +239,125 @@ window.handleDeleteQuestion = async function(questionId) {
     window.showToast(err.message, 'error');
   }
 };
+
+function parseCsvRows(text) {
+  const rows = [];
+  let row = [], cell = '', inQuotes = false;
+  const s = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQuotes) {
+      if (ch === '"' && s[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') inQuotes = false;
+      else cell += ch;
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell.trim()); cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && s[i + 1] === '\n') i++;
+      row.push(cell.trim());
+      if (row.some(Boolean)) rows.push(row);
+      row = []; cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell.trim());
+    if (row.some(Boolean)) rows.push(row);
+  }
+  return rows;
+}
+
+function downloadSampleFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function initImportQuestionsModal() {
+  let parsedQuestions = [];
+  const fileInput = document.getElementById('import-q-file');
+  const preview = document.getElementById('import-q-preview');
+  const confirmBtn = document.getElementById('btn-confirm-import-q');
+
+  document.getElementById('btn-open-import-questions')?.addEventListener('click', () => {
+    if (window.appState.role !== 'teacher') {
+      window.showToast('Chỉ Giảng viên mới có quyền import ngân hàng đề!', 'error');
+      return;
+    }
+    parsedQuestions = [];
+    if (fileInput) fileInput.value = '';
+    if (confirmBtn) confirmBtn.disabled = true;
+    if (preview) preview.textContent = 'Chưa chọn tệp nào (.json hoặc .csv UTF-8).';
+    document.getElementById('modal-import-questions')?.classList.add('active');
+  });
+
+  document.getElementById('btn-download-sample-json')?.addEventListener('click', () => {
+    const sample = JSON.stringify([
+      {
+        content: 'Giao thức nào hoạt động ở tầng Giao vận không kết nối?',
+        option_a: 'TCP', option_b: 'UDP', option_c: 'HTTP', option_d: 'DNS',
+        correct_answer: 'B', difficulty: 'easy', category: 'Giao thức Mạng',
+        explanation: 'UDP truyền không kết nối nên độ trễ thấp.'
+      }
+    ], null, 2);
+    downloadSampleFile('mau_cau_hoi.json', sample, 'application/json');
+  });
+
+  document.getElementById('btn-download-sample-csv')?.addEventListener('click', () => {
+    const csv = 'content,option_a,option_b,option_c,option_d,correct_answer,difficulty,category,explanation\n' +
+      '"Cổng mặc định của SSH là cổng nào?","21","22","23","25","B","easy","Giao thức Ứng dụng","SSH dùng cổng 22"\n';
+    downloadSampleFile('mau_cau_hoi.csv', '\uFEFF' + csv, 'text/csv;charset=utf-8');
+  });
+
+  fileInput?.addEventListener('change', async () => {
+    parsedQuestions = [];
+    if (confirmBtn) confirmBtn.disabled = true;
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (file.name.toLowerCase().endsWith('.json')) {
+        const obj = JSON.parse(text);
+        parsedQuestions = Array.isArray(obj) ? obj : (Array.isArray(obj?.questions) ? obj.questions : []);
+      } else {
+        const rows = parseCsvRows(text);
+        if (rows.length >= 2) {
+          const headers = rows[0].map(h => h.toLowerCase());
+          for (let i = 1; i < rows.length; i++) {
+            const item = {};
+            headers.forEach((h, idx) => { item[h] = rows[i][idx] || ''; });
+            parsedQuestions.push(item);
+          }
+        }
+      }
+      const validCount = parsedQuestions.filter(q => q.content && q.option_a && q.option_b && q.option_c && q.option_d && q.correct_answer).length;
+      if (preview) {
+        preview.innerHTML = validCount > 0
+          ? `<span style="color:#10b981; font-weight:700;">✅ Đọc được ${validCount}/${parsedQuestions.length} câu hỏi hợp lệ từ "${escapeHtml(file.name)}".</span>`
+          : `<span style="color:#ef4444;">❌ Không tìm thấy câu hỏi hợp lệ nào trong tệp!</span>`;
+      }
+      if (confirmBtn) confirmBtn.disabled = (validCount === 0);
+    } catch (err) {
+      if (preview) preview.innerHTML = `<span style="color:#ef4444;">❌ Lỗi đọc tệp: ${escapeHtml(err.message)}</span>`;
+    }
+  });
+
+  confirmBtn?.addEventListener('click', async () => {
+    if (parsedQuestions.length === 0) return;
+    try {
+      const res = await API.importQuestions(parsedQuestions);
+      document.getElementById('modal-import-questions')?.classList.remove('active');
+      window.showToast(res.message || `Đã import ${res.imported || 0} câu hỏi!`, 'success');
+      refreshCategorySelects();
+      loadQuestionsBank();
+    } catch (err) {
+      window.showToast('Lỗi import: ' + err.message, 'error');
+    }
+  });
+}

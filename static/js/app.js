@@ -91,6 +91,14 @@ function initNavigation() {
 }
 
 function switchTab(tabId) {
+  if (typeof window.isExamRoomActive === 'function' && window.isExamRoomActive()) {
+    if (window.wsClient && examEngine.roomCode) {
+      window.wsClient.sendCmd('TAB_SWITCH', { room_id: Number(examEngine.roomCode) });
+    }
+    window.showToast('⚠️ Bạn đang làm bài thi! Hãy nộp bài trước khi chuyển sang mục khác (đã ghi nhận chuyển tab).', 'warning');
+    return;
+  }
+
   const role = window.appState.role;
   if (role === 'student' && (tabId === 'bank' || tabId === 'admin')) {
     window.showToast('Sinh viên không có quyền truy cập mục này!', 'error');

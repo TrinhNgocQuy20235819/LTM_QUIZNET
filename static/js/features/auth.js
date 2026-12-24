@@ -21,7 +21,46 @@ function initAuthSystem() {
   });
 
   document.getElementById('btn-user-profile')?.addEventListener('click', () => {
-    openAuthModal(true);
+    openProfileModal();
+  });
+
+  document.getElementById('reg-password')?.addEventListener('input', (e) => {
+    updatePasswordStrengthLabel(e.target.value, 'reg-pw-strength');
+  });
+
+  document.getElementById('form-profile')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const full_name = document.getElementById('prof-fullname').value.trim();
+    const email = document.getElementById('prof-email').value.trim();
+    const student_code = document.getElementById('prof-student-code')?.value.trim() || '';
+    const class_name = document.getElementById('prof-class-name')?.value.trim() || '';
+    const course = document.getElementById('prof-course')?.value.trim() || '';
+    const current_password = document.getElementById('prof-cur-pw')?.value || '';
+    const new_password = document.getElementById('prof-new-pw')?.value || '';
+
+    if (new_password && !isStrongPassword(new_password)) {
+      window.showToast('Mật khẩu mới phải từ 6 ký tự trở lên, gồm cả chữ và số!', 'warning');
+      return;
+    }
+
+    try {
+      const res = await API.updateProfile({ full_name, email, student_code, class_name, course, current_password, new_password });
+      if (window.appState.user) {
+        window.appState.user.full_name = res.full_name || full_name;
+        window.appState.user.email = res.email || email;
+        localStorage.setItem('quiz_auth_user', JSON.stringify(window.appState.user));
+        const nameEl = document.getElementById('header-user-name');
+        const avatarEl = document.getElementById('header-user-avatar');
+        if (nameEl) nameEl.textContent = window.appState.user.full_name;
+        if (avatarEl) avatarEl.textContent = window.appState.user.full_name.charAt(0).toUpperCase();
+      }
+      document.getElementById('prof-cur-pw').value = '';
+      document.getElementById('prof-new-pw').value = '';
+      document.getElementById('modal-profile')?.classList.remove('active');
+      window.showToast(res.message || 'Cập nhật thông tin cá nhân thành công!', 'success');
+    } catch (err) {
+      window.showToast(err.message, 'error');
+    }
   });
 
   document.getElementById('form-login')?.addEventListener('submit', async (e) => {
@@ -47,19 +86,25 @@ function initAuthSystem() {
     const cl = document.getElementById('reg-class-name')?.value.trim() || '';
     const co = document.getElementById('reg-course')?.value.trim() || '';
     const u = document.getElementById('reg-username').value.trim();
+    const em = document.getElementById('reg-email')?.value.trim() || '';
     const p = document.getElementById('reg-password').value;
     const cp = document.getElementById('reg-confirm-password')?.value || '';
 
+    if (!isStrongPassword(p)) {
+      window.showToast('Mật khẩu phải từ 6 ký tự trở lên, gồm cả chữ cái và chữ số!', 'warning');
+      return;
+    }
     if (p !== cp) {
       window.showToast('Mật khẩu nhập lại không khớp!', 'error');
       return;
     }
 
     try {
-      const res = await API.register(u, p, fn, sc, cl, co);
+      const res = await API.register(u, p, fn, sc, cl, co, em, true);
       if (res.success && res.user) {
         document.getElementById('modal-auth')?.classList.remove('active');
         document.getElementById('form-register')?.reset();
+        updatePasswordStrengthLabel('', 'reg-pw-strength');
         applyUserSession(res.user);
         window.showToast('Đăng ký và đăng nhập tài khoản Sinh viên thành công!', 'success');
       }
@@ -67,6 +112,51 @@ function initAuthSystem() {
       window.showToast(err.message, 'error');
     }
   });
+}
+
+function isStrongPassword(pw) {
+  return typeof pw === 'string' && pw.length >= 6 && /[A-Za-z]/.test(pw) && /[0-9]/.test(pw);
+}
+
+function updatePasswordStrengthLabel(pw, elId) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (!pw) { el.textContent = ''; return; }
+  if (pw.length < 6) {
+    el.innerHTML = '<span style="color:#ef4444;">⚠️ Quá ngắn (cần ≥ 6 ký tự)</span>';
+  } else if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) {
+    el.innerHTML = '<span style="color:#f59e0b;">🟡 Trung bình (nên có cả chữ và số)</span>';
+  } else if (pw.length >= 8 && /[^A-Za-z0-9]/.test(pw)) {
+    el.innerHTML = '<span style="color:#10b981;">🛡️ Mạnh</span>';
+  } else {
+    el.innerHTML = '<span style="color:#34d399;">✅ Đạt yêu cầu (Khá)</span>';
+  }
+}
+
+async function openProfileModal() {
+  if (!window.appState?.user) {
+    openAuthModal(false);
+    return;
+  }
+  const modal = document.getElementById('modal-profile');
+  if (!modal) return;
+  try {
+    const prof = await API.getProfile();
+    document.getElementById('prof-username').value = prof.username || '';
+    document.getElementById('prof-role').value = prof.role === 'teacher' ? 'Giảng viên' : (prof.role === 'admin' ? 'Quản trị viên' : 'Sinh viên');
+    document.getElementById('prof-fullname').value = prof.full_name || '';
+    document.getElementById('prof-email').value = prof.email || '';
+    document.getElementById('prof-student-code').value = prof.student_code || '';
+    document.getElementById('prof-class-name').value = prof.class_name || '';
+    document.getElementById('prof-course').value = prof.course || '';
+    const stFields = document.getElementById('prof-student-fields');
+    if (stFields) stFields.style.display = (prof.role === 'student') ? 'grid' : 'none';
+    document.getElementById('prof-cur-pw').value = '';
+    document.getElementById('prof-new-pw').value = '';
+    modal.classList.add('active');
+  } catch (err) {
+    window.showToast('Không thể tải hồ sơ cá nhân: ' + err.message, 'error');
+  }
 }
 
 window.switchAuthMode = function(mode) {

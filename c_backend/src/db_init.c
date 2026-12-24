@@ -1,5 +1,6 @@
 /* [TV1] db_init.c - Khởi tạo 6 bảng SQLite, nâng cấp schema & nạp dữ liệu mẫu */
 #include "db_init.h"
+#include "auth.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -75,6 +76,7 @@ void init_database_schema(sqlite3 *db) {
         "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  username TEXT UNIQUE NOT NULL,"
         "  password_hash TEXT NOT NULL,"
+        "  email TEXT DEFAULT '',"
         "  role TEXT NOT NULL DEFAULT 'student',"
         "  created_at TIMESTAMP DEFAULT (datetime('now', 'localtime'))"
         ");"
@@ -167,17 +169,47 @@ void init_database_schema(sqlite3 *db) {
         sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1;", NULL, NULL, NULL);
     if (!column_exists(db, "rooms", "scores_published"))
         sqlite3_exec(db, "ALTER TABLE rooms ADD COLUMN scores_published BOOLEAN DEFAULT 0;", NULL, NULL, NULL);
+    if (!column_exists(db, "users", "email"))
+        sqlite3_exec(db, "ALTER TABLE users ADD COLUMN email TEXT DEFAULT '';", NULL, NULL, NULL);
     if (!column_exists(db, "rooms", "details_published"))
         sqlite3_exec(db, "ALTER TABLE rooms ADD COLUMN details_published BOOLEAN DEFAULT 0;", NULL, NULL, NULL);
 
-    // Nạp tài khoản mẫu 3 vai trò (RBAC) và hồ sơ sinh viên
-    const char *seed_users_sql =
-        "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES ('admin', 'admin123', 'admin');"
-        "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES ('giangvien1', '123', 'teacher');"
-        "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES ('sinhvien1', '123', 'student');"
-        "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES ('sinhvien2', '123', 'student');"
-        "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES ('sinhvien3', '123', 'student');";
-    sqlite3_exec(db, seed_users_sql, NULL, NULL, NULL);
+    // Nạp tài khoản mẫu 3 vai trò với mật khẩu đã băm SHA-256
+    char hash_adm[65], hash_123[65];
+    sha256_hex("admin123", hash_adm);
+    sha256_hex("123", hash_123);
+    const char *def_accounts[5][4] = {
+        {"admin", hash_adm, "admin@quiznet.edu.vn", "admin"},
+        {"giangvien1", hash_123, "giangvien1@quiznet.edu.vn", "teacher"},
+        {"sinhvien1", hash_123, "sinhvien1@quiznet.edu.vn", "student"},
+        {"sinhvien2", hash_123, "sinhvien2@quiznet.edu.vn", "student"},
+        {"sinhvien3", hash_123, "sinhvien3@quiznet.edu.vn", "student"}
+    };
+    sqlite3_stmt *u_ins = NULL;
+    if (sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO users (username, password_hash, email, role) VALUES (?, ?, ?, ?);", -1, &u_ins, NULL) == SQLITE_OK) {
+        for (int i = 0; i < 5; i++) {
+            sqlite3_reset(u_ins);
+            sqlite3_bind_text(u_ins, 1, def_accounts[i][0], -1, SQLITE_STATIC);
+            sqlite3_bind_text(u_ins, 2, def_accounts[i][1], -1, SQLITE_STATIC);
+            sqlite3_bind_text(u_ins, 3, def_accounts[i][2], -1, SQLITE_STATIC);
+            sqlite3_bind_text(u_ins, 4, def_accounts[i][3], -1, SQLITE_STATIC);
+            sqlite3_step(u_ins);
+        }
+        sqlite3_finalize(u_ins);
+    }
+
+    // Nâng cấp các bản ghi cũ còn lưu text thường sang SHA-256
+    sqlite3_stmt *u_up = NULL;
+    if (sqlite3_prepare_v2(db, "UPDATE users SET password_hash = ?, email = CASE WHEN IFNULL(email,'')='' THEN ? ELSE email END WHERE username = ? AND LENGTH(password_hash) != 64;", -1, &u_up, NULL) == SQLITE_OK) {
+        for (int i = 0; i < 5; i++) {
+            sqlite3_reset(u_up);
+            sqlite3_bind_text(u_up, 1, def_accounts[i][1], -1, SQLITE_STATIC);
+            sqlite3_bind_text(u_up, 2, def_accounts[i][2], -1, SQLITE_STATIC);
+            sqlite3_bind_text(u_up, 3, def_accounts[i][0], -1, SQLITE_STATIC);
+            sqlite3_step(u_up);
+        }
+        sqlite3_finalize(u_up);
+    }
 
     const char *seed_students_sql =
         "INSERT OR IGNORE INTO students (user_id, student_code, full_name, class_name, course) "

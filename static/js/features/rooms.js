@@ -109,10 +109,10 @@ async function loadCreateRoomFormData() {
   crSelectedUsers.clear();
   updateSelectedStudentsCount();
 
-  // 1. Nạp danh mục chủ đề
+  // 1. Nạp danh mục chủ đề thực tế có trong kho đề thi ('exam')
   const catSelect = document.getElementById('cr-category');
   if (catSelect) {
-    const catRes = await API.getCategories();
+    const catRes = await API.getCategories('exam');
     const cats = catRes.categories || [];
     catSelect.innerHTML = '<option value="all">Tất cả chủ đề</option>' +
       cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');

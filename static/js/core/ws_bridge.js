@@ -8,6 +8,25 @@ const WSBridge = {
   pending: [],
   listeners: {},
   isPageUnloading: false,
+  heartbeatTimer: null,
+
+  startHeartbeat(ws) {
+    this.stopHeartbeat();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send('PING|{}');
+        } catch (_) {}
+      }
+    }, 15000);
+  },
+
+  stopHeartbeat() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  },
 
   connect(skipAutoAuth = false) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -47,6 +66,7 @@ const WSBridge = {
         }
 
         this.connectPromise = null;
+        this.startHeartbeat(ws);
         resolve(ws);
       };
 
@@ -55,6 +75,11 @@ const WSBridge = {
         const sepIdx = raw.indexOf('|');
         const cmd = sepIdx >= 0 ? raw.slice(0, sepIdx) : raw;
         const payloadStr = sepIdx >= 0 ? raw.slice(sepIdx + 1) : '{}';
+
+        if (cmd === 'PONG') {
+          if (window.updateNetworkStatus) window.updateNetworkStatus(true);
+          return;
+        }
 
         let data = {};
         try {
@@ -98,6 +123,7 @@ const WSBridge = {
 
       ws.onclose = () => {
         console.warn('[WS] Mat ket noi toi C Server');
+        this.stopHeartbeat();
         if (window.updateNetworkStatus) window.updateNetworkStatus(false);
         this.ws = null;
         this.connectPromise = null;
@@ -152,5 +178,8 @@ const WSBridge = {
 };
 
 window.addEventListener('beforeunload', () => {
+  WSBridge.isPageUnloading = true;
+});
+window.addEventListener('pagehide', () => {
   WSBridge.isPageUnloading = true;
 });

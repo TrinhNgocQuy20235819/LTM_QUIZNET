@@ -200,7 +200,7 @@ class WebSocketClient {
           ...examData,
           room_code: String(this.currentRoomCode),
           room_name: examData.room_name || `Phòng ${this.currentRoomCode}`,
-          duration_seconds: (examData.duration_minutes || 15) * 60
+          duration_seconds: examData.remaining_seconds ?? ((examData.duration_minutes || 15) * 60)
         });
       }
       return true;

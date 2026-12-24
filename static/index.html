@@ -613,7 +613,10 @@
           <h2><span>📚</span> Quản Lý Ngân Hàng Câu Hỏi (Dành Cho Giảng Viên)</h2>
           <p>Quản lý kho câu hỏi trắc nghiệm, phân loại độ khó và biên soạn câu hỏi mới cho các phòng thi</p>
         </div>
-        <div>
+        <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary" id="btn-open-import-questions">
+            <span>📥</span> Import JSON / CSV
+          </button>
           <button class="btn btn-primary" id="btn-open-add-question">
             <span>➕</span> Thêm Câu Hỏi Mới
           </button>
@@ -957,14 +960,21 @@
               <input type="text" class="form-control" id="reg-course" placeholder="VD: K21">
             </div>
           </div>
-          <div class="form-group">
-            <label class="form-label" for="reg-username">Tên đăng nhập *</label>
-            <input type="text" class="form-control" id="reg-username" required placeholder="Từ 2 ký tự trở lên">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+            <div class="form-group">
+              <label class="form-label" for="reg-username">Tên đăng nhập *</label>
+              <input type="text" class="form-control" id="reg-username" required placeholder="Từ 2 ký tự trở lên">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="reg-email">Email *</label>
+              <input type="email" class="form-control" id="reg-email" required placeholder="sv@sis.hust.edu.vn">
+            </div>
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
             <div class="form-group">
-              <label class="form-label" for="reg-password">Mật khẩu *</label>
-              <input type="password" class="form-control" id="reg-password" required placeholder="Từ 3 ký tự trở lên">
+              <label class="form-label" for="reg-password">Mật khẩu * (≥6 ký tự, chữ &amp; số)</label>
+              <input type="password" class="form-control" id="reg-password" required placeholder="VD: Quiz123">
+              <div id="reg-pw-strength" style="font-size:0.75rem; margin-top:0.25rem; color:var(--text-muted);"></div>
             </div>
             <div class="form-group">
               <label class="form-label" for="reg-confirm-password">Nhập lại mật khẩu *</label>
@@ -1175,14 +1185,9 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label" for="new-q-category">Chủ đề</label>
-              <select class="form-control" id="new-q-category">
-                <option value="Mô hình OSI & TCP/IP">Mô hình OSI &amp; TCP/IP</option>
-                <option value="Giao thức Mạng">Giao thức Mạng</option>
-                <option value="Lập trình Socket">Lập trình Socket</option>
-                <option value="Địa chỉ IP & Subnetting">Địa chỉ IP &amp; Subnetting</option>
-                <option value="An toàn Mạng">An toàn Mạng</option>
-              </select>
+              <label class="form-label" for="new-q-category">Chủ đề *</label>
+              <input type="text" class="form-control" id="new-q-category" list="category-suggestions-list" required placeholder="Nhập chủ đề mới hoặc chọn...">
+              <datalist id="category-suggestions-list"></datalist>
             </div>
           </div>
 
@@ -1329,6 +1334,97 @@
           <button type="submit" class="btn btn-primary" id="btn-start-practice">🚀 Tạo &amp; Bắt Đầu Luyện Tập</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Modal Xem & Cập Nhật Thông Tin Cá Nhân -->
+  <div class="modal-backdrop" id="modal-profile">
+    <div class="modal-dialog" style="max-width: 520px;">
+      <div class="modal-header">
+        <h3>👤 Thông Tin Cá Nhân &amp; Bảo Mật</h3>
+        <button type="button" class="modal-close-btn">&times;</button>
+      </div>
+      <form id="form-profile">
+        <div class="modal-body">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+            <div class="form-group">
+              <label class="form-label" for="prof-username">Tên đăng nhập</label>
+              <input type="text" class="form-control" id="prof-username" readonly>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="prof-role">Vai trò</label>
+              <input type="text" class="form-control" id="prof-role" readonly>
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+            <div class="form-group">
+              <label class="form-label" for="prof-fullname">Họ và tên *</label>
+              <input type="text" class="form-control" id="prof-fullname" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="prof-email">Email</label>
+              <input type="email" class="form-control" id="prof-email" placeholder="ten@quiznet.edu.vn">
+            </div>
+          </div>
+          <div id="prof-student-fields" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.5rem;">
+            <div class="form-group">
+              <label class="form-label" for="prof-student-code">MSSV</label>
+              <input type="text" class="form-control" id="prof-student-code">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="prof-class-name">Lớp</label>
+              <input type="text" class="form-control" id="prof-class-name">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="prof-course">Khóa</label>
+              <input type="text" class="form-control" id="prof-course">
+            </div>
+          </div>
+          <hr style="border:none; border-top:1px solid var(--card-border); margin:0.75rem 0;">
+          <div style="font-size:0.85rem; font-weight:700; margin-bottom:0.5rem; color:var(--text-primary);">🔐 Đổi mật khẩu (để trống nếu không đổi)</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+            <div class="form-group">
+              <label class="form-label" for="prof-cur-pw">Mật khẩu hiện tại</label>
+              <input type="password" class="form-control" id="prof-cur-pw" placeholder="Nhập mật khẩu cũ">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="prof-new-pw">Mật khẩu mới (≥6 ký tự, chữ &amp; số)</label>
+              <input type="password" class="form-control" id="prof-new-pw" placeholder="VD: MatKhauMoi1">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-close-modal">Đóng</button>
+          <button type="submit" class="btn btn-primary">💾 Lưu Thông Tin</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Import Câu Hỏi Nhanh Từ File JSON / CSV -->
+  <div class="modal-backdrop" id="modal-import-questions">
+    <div class="modal-dialog" style="max-width: 580px;">
+      <div class="modal-header">
+        <h3>📥 Import Câu Hỏi Nhanh (JSON / CSV)</h3>
+        <button type="button" class="modal-close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label" for="import-q-file">Chọn tệp <code>.json</code> hoặc <code>.csv</code> *</label>
+          <input type="file" class="form-control" id="import-q-file" accept=".json,.csv">
+        </div>
+        <div id="import-q-preview" style="padding:0.75rem 1rem; border-radius:var(--radius-sm); background:var(--bg-tertiary); border:1px solid var(--card-border); font-size:0.86rem; color:var(--text-muted); margin-bottom:0.85rem;">
+          Chưa chọn tệp nào. Hỗ trợ mảng JSON hoặc file CSV (UTF-8) có header: <code>content,option_a,option_b,option_c,option_d,correct_answer,difficulty,category,explanation</code>
+        </div>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-download-sample-json">📄 Tải mẫu JSON</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-download-sample-csv">📊 Tải mẫu CSV</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-close-modal">Huỷ</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm-import-q" disabled>🚀 Import Vào Ngân Hàng Đề</button>
+      </div>
     </div>
   </div>
 

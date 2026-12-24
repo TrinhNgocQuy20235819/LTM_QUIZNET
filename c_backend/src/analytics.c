@@ -249,7 +249,10 @@ void handle_get_analytics(sqlite3 *db, ClientSession *client) {
 
             cJSON *pt = cJSON_CreateObject();
             cJSON_AddStringToObject(pt, "label", rname ? rname : "");
+            cJSON_AddStringToObject(pt, "title", rname ? rname : "");
             cJSON_AddNumberToObject(pt, "score", sc);
+            cJSON_AddNumberToObject(pt, "correct_count", c_cnt);
+            cJSON_AddNumberToObject(pt, "total_questions", t_cnt);
             cJSON_AddStringToObject(pt, "date", sub_at ? sub_at : "");
             cJSON_AddItemToArray(trend_arr, pt);
 
@@ -298,6 +301,19 @@ void handle_get_analytics(sqlite3 *db, ClientSession *client) {
     cJSON_AddNumberToObject(diff_acc, "medium", med_total > 0 ? ((int)(((double)med_ok / med_total) * 1000 + 0.5) / 10.0) : 0.0);
     cJSON_AddNumberToObject(diff_acc, "hard", hard_total > 0 ? ((int)(((double)hard_ok / hard_total) * 1000 + 0.5) / 10.0) : 0.0);
     cJSON_AddItemToObject(res, "difficulty_accuracy", diff_acc);
+
+    cJSON *diff_stats = cJSON_CreateObject();
+    cJSON *ds_e = cJSON_CreateObject(); cJSON_AddNumberToObject(ds_e, "correct", easy_ok); cJSON_AddNumberToObject(ds_e, "total", easy_total); cJSON_AddItemToObject(diff_stats, "easy", ds_e);
+    cJSON *ds_m = cJSON_CreateObject(); cJSON_AddNumberToObject(ds_m, "correct", med_ok); cJSON_AddNumberToObject(ds_m, "total", med_total); cJSON_AddItemToObject(diff_stats, "medium", ds_m);
+    cJSON *ds_h = cJSON_CreateObject(); cJSON_AddNumberToObject(ds_h, "correct", hard_ok); cJSON_AddNumberToObject(ds_h, "total", hard_total); cJSON_AddItemToObject(diff_stats, "hard", ds_h);
+    cJSON_AddItemToObject(res, "difficulty_stats", diff_stats);
+
+    cJSON *dist_obj = cJSON_CreateObject();
+    cJSON_AddNumberToObject(dist_obj, "correct", sum_correct);
+    cJSON_AddNumberToObject(dist_obj, "wrong", sum_wrong + sum_unanswered);
+    cJSON_AddNumberToObject(dist_obj, "unanswered", sum_unanswered);
+    cJSON_AddItemToObject(res, "results_distribution", dist_obj);
+
     cJSON_AddItemToObject(res, "score_trend", trend_arr);
 
     char *out = cJSON_PrintUnformatted(res);
@@ -434,7 +450,10 @@ void handle_get_teacher_analytics(sqlite3 *db, ClientSession *client, const char
             char lbl[160];
             snprintf(lbl, sizeof(lbl), "%s (%s)", rname ? rname : "", uname ? uname : "");
             cJSON_AddStringToObject(pt, "label", lbl);
+            cJSON_AddStringToObject(pt, "title", lbl);
             cJSON_AddNumberToObject(pt, "score", sc);
+            cJSON_AddNumberToObject(pt, "correct_count", c_cnt);
+            cJSON_AddNumberToObject(pt, "total_questions", t_cnt);
             cJSON_AddStringToObject(pt, "date", sub_at ? sub_at : "");
             cJSON_AddItemToArray(trend_arr, pt);
 
@@ -497,6 +516,19 @@ void handle_get_teacher_analytics(sqlite3 *db, ClientSession *client, const char
     cJSON_AddNumberToObject(diff_acc, "medium", med_total > 0 ? ((int)(((double)med_ok / med_total) * 1000 + 0.5) / 10.0) : 0.0);
     cJSON_AddNumberToObject(diff_acc, "hard", hard_total > 0 ? ((int)(((double)hard_ok / hard_total) * 1000 + 0.5) / 10.0) : 0.0);
     cJSON_AddItemToObject(res, "difficulty_accuracy", diff_acc);
+
+    cJSON *diff_stats = cJSON_CreateObject();
+    cJSON *ds_e = cJSON_CreateObject(); cJSON_AddNumberToObject(ds_e, "correct", easy_ok); cJSON_AddNumberToObject(ds_e, "total", easy_total); cJSON_AddItemToObject(diff_stats, "easy", ds_e);
+    cJSON *ds_m = cJSON_CreateObject(); cJSON_AddNumberToObject(ds_m, "correct", med_ok); cJSON_AddNumberToObject(ds_m, "total", med_total); cJSON_AddItemToObject(diff_stats, "medium", ds_m);
+    cJSON *ds_h = cJSON_CreateObject(); cJSON_AddNumberToObject(ds_h, "correct", hard_ok); cJSON_AddNumberToObject(ds_h, "total", hard_total); cJSON_AddItemToObject(diff_stats, "hard", ds_h);
+    cJSON_AddItemToObject(res, "difficulty_stats", diff_stats);
+
+    cJSON *dist_obj = cJSON_CreateObject();
+    cJSON_AddNumberToObject(dist_obj, "correct", sum_correct);
+    cJSON_AddNumberToObject(dist_obj, "wrong", sum_wrong + sum_unanswered);
+    cJSON_AddNumberToObject(dist_obj, "unanswered", sum_unanswered);
+    cJSON_AddItemToObject(res, "results_distribution", dist_obj);
+
     cJSON_AddItemToObject(res, "score_trend", trend_arr);
     cJSON_AddItemToObject(res, "students_summary", summary_arr);
     cJSON_AddItemToObject(res, "submissions", submissions_arr);

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 
@@ -350,25 +351,41 @@ void handle_delete_question(sqlite3 *db, ClientSession *client, const char *payl
 
 /**
  * Lấy danh sách các chủ đề kiến thức hiện có trong ngân hàng đề (CMD: GET_CATEGORIES).
- * Mở cho tất cả người dùng đã đăng nhập (kể cả sinh viên chọn chủ đề luyện tập).
+ * Hỗ trợ lọc theo purpose ("exam", "practice", hoặc "all") và chỉ lấy câu hỏi còn hiệu lực (is_active = 1).
  */
-void handle_get_categories(sqlite3 *db, ClientSession *client) {
+void handle_get_categories(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!client->is_logged_in) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
         return;
     }
 
-    const char *sql = "SELECT DISTINCT category FROM questions ORDER BY category ASC;";
+    cJSON *root = (payload && *payload) ? cJSON_Parse(payload) : NULL;
+    const char *req_purpose = root ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "purpose")) : NULL;
+    const char *purpose = (req_purpose && *req_purpose) ? req_purpose : "all";
+    if (strcmp(client->role, "student") == 0 && strcmp(purpose, "exam") == 0) {
+        purpose = "practice";
+    }
+
+    const char *sql =
+        "SELECT DISTINCT category FROM questions "
+        "WHERE is_active = 1 AND (? = 'all' OR purpose = ?) "
+        "  AND (? != 'student' OR created_by = 'admin' OR created_by = ?) "
+        "ORDER BY category ASC;";
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Loi truy van danh muc\"}");
+        if (root) cJSON_Delete(root);
         return;
     }
+    sqlite3_bind_text(stmt, 1, purpose, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 2, purpose, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 3, client->role, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 4, client->username, -1, SQLITE_STATIC);
 
     cJSON *arr = cJSON_CreateArray();
     while (sqlite3_step(stmt) == SQLITE_ROW) {
         const char *cat = (const char *)sqlite3_column_text(stmt, 0);
-        if (cat) {
+        if (cat && *cat) {
             cJSON_AddItemToArray(arr, cJSON_CreateString(cat));
         }
     }
@@ -382,6 +399,7 @@ void handle_get_categories(sqlite3 *db, ClientSession *client) {
 
     free(res_str);
     cJSON_Delete(res);
+    if (root) cJSON_Delete(root);
 }
 
 /**
@@ -456,4 +474,110 @@ void handle_get_students_list(sqlite3 *db, ClientSession *client, const char *pa
     free(res_str);
     cJSON_Delete(res);
     if (root) cJSON_Delete(root);
+}
+
+// Import hàng loạt câu hỏi từ danh sách JSON/CSV (chỉ Giảng viên hoặc Admin)
+void handle_import_questions(sqlite3 *db, ClientSession *client, const char *payload) {
+    if (!client->is_logged_in) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Vui long dang nhap truoc!\"}");
+        return;
+    }
+    if (strcmp(client->role, "teacher") != 0 && strcmp(client->role, "admin") != 0) {
+        send_line(client->sock_fd, "FORBIDDEN", "{\"message\":\"Chi Giang vien hoac Admin moi duoc import ngan hang cau hoi!\"}");
+        return;
+    }
+
+    cJSON *root = cJSON_Parse(payload);
+    if (!root) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Du lieu JSON khong hop le!\"}");
+        return;
+    }
+
+    cJSON *arr = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "questions");
+    if (!cJSON_IsArray(arr) || cJSON_GetArraySize(arr) == 0) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Danh sach cau hoi import dang rong!\"}");
+        cJSON_Delete(root);
+        return;
+    }
+
+    const char *sql =
+        "INSERT INTO questions (content, option_a, option_b, option_c, option_d, correct_answer, difficulty, category, explanation, created_by, purpose, is_active) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1);";
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        send_line(client->sock_fd, "ERROR", "{\"message\":\"Loi CSDL khi import cau hoi!\"}");
+        cJSON_Delete(root);
+        return;
+    }
+
+    int imported = 0, skipped = 0;
+    sqlite3_exec(db, "BEGIN;", NULL, NULL, NULL);
+
+    int total = cJSON_GetArraySize(arr);
+    for (int i = 0; i < total; i++) {
+        cJSON *item = cJSON_GetArrayItem(arr, i);
+        if (!cJSON_IsObject(item)) { skipped++; continue; }
+
+        const char *content = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "content"));
+        const char *oa = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "option_a"));
+        const char *ob = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "option_b"));
+        const char *oc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "option_c"));
+        const char *od = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "option_d"));
+        const char *ans = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "correct_answer"));
+        const char *diff = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "difficulty"));
+        const char *cat = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "category"));
+        const char *expl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "explanation"));
+        const char *purp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "purpose"));
+
+        if (!content || !*content || !oa || !*oa || !ob || !*ob || !oc || !*oc || !od || !*od || !ans || !*ans) {
+            skipped++;
+            continue;
+        }
+
+        char ans_norm[2] = { 'A', '\0' };
+        char c0 = ans[0];
+        if (c0 == 'a' || c0 == 'A') ans_norm[0] = 'A';
+        else if (c0 == 'b' || c0 == 'B') ans_norm[0] = 'B';
+        else if (c0 == 'c' || c0 == 'C') ans_norm[0] = 'C';
+        else if (c0 == 'd' || c0 == 'D') ans_norm[0] = 'D';
+        else { skipped++; continue; }
+
+        const char *diff_norm = "medium";
+        if (diff && (strcasecmp(diff, "easy") == 0 || strcasecmp(diff, "de") == 0)) diff_norm = "easy";
+        else if (diff && (strcasecmp(diff, "hard") == 0 || strcasecmp(diff, "kho") == 0)) diff_norm = "hard";
+
+        const char *cat_norm = (cat && *cat) ? cat : "Mang May Tinh";
+        const char *purp_norm = (purp && strcmp(purp, "practice") == 0) ? "practice" : "exam";
+
+        sqlite3_reset(stmt);
+        sqlite3_bind_text(stmt, 1, content, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 2, oa, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 3, ob, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 4, oc, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 5, od, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 6, ans_norm, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 7, diff_norm, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 8, cat_norm, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 9, expl ? expl : "", -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 10, client->username, -1, SQLITE_STATIC);
+        sqlite3_bind_text(stmt, 11, purp_norm, -1, SQLITE_STATIC);
+
+        if (sqlite3_step(stmt) == SQLITE_DONE) imported++;
+        else skipped++;
+    }
+
+    sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL);
+    sqlite3_finalize(stmt);
+
+    cJSON *res = cJSON_CreateObject();
+    cJSON_AddNumberToObject(res, "imported", imported);
+    cJSON_AddNumberToObject(res, "skipped", skipped);
+    char msg[160];
+    snprintf(msg, sizeof(msg), "Da import thanh cong %d cau hoi (bo qua %d dong loi).", imported, skipped);
+    cJSON_AddStringToObject(res, "message", msg);
+    char *out = cJSON_PrintUnformatted(res);
+    send_line(client->sock_fd, "IMPORT_QUESTIONS_OK", out);
+    free(out);
+    cJSON_Delete(res);
+    cJSON_Delete(root);
 }

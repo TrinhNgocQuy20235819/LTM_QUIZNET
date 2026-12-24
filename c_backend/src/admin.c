@@ -1,5 +1,6 @@
 /* [TV1] admin.c - Quản trị Admin: phân quyền Giảng viên/Sinh viên, tài khoản & sao lưu/khôi phục CSDL */
 #include "admin.h"
+#include "auth.h"
 #include "db_init.h"
 #include "logger.h"
 #include "room.h"
@@ -149,7 +150,7 @@ void handle_set_user_role(sqlite3 *db, ClientSession *client, const char *payloa
     cJSON_Delete(root);
 }
 
-// Admin tạo tài khoản mới với vai trò tùy chọn (student/teacher/admin)
+// Admin tạo tài khoản mới với vai trò tùy chọn (student/teacher/admin) và băm mật khẩu SHA-256
 void handle_admin_create_user(sqlite3 *db, ClientSession *client, const char *payload) {
     if (!require_admin(client, "Chi Admin moi co quyen tao tai khoan!")) return;
 
@@ -157,6 +158,7 @@ void handle_admin_create_user(sqlite3 *db, ClientSession *client, const char *pa
     const char *uname = root ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "username")) : NULL;
     const char *pass = root ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "password")) : NULL;
     const char *fname = root ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "full_name")) : NULL;
+    const char *email = root ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "email")) : NULL;
     const char *role = root ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "role")) : NULL;
 
     if (!uname || !pass || strlen(uname) < 2 || strlen(pass) < 3) {
@@ -167,15 +169,19 @@ void handle_admin_create_user(sqlite3 *db, ClientSession *client, const char *pa
     if (!role || (strcmp(role, "student") != 0 && strcmp(role, "teacher") != 0 && strcmp(role, "admin") != 0))
         role = "student";
 
+    char pw_hash[65];
+    sha256_hex(pass, pw_hash);
+
     sqlite3_stmt *stmt = NULL;
-    if (sqlite3_prepare_v2(db, "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?);", -1, &stmt, NULL) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(db, "INSERT INTO users (username, password_hash, email, role) VALUES (?, ?, ?, ?);", -1, &stmt, NULL) != SQLITE_OK) {
         send_line(client->sock_fd, "ERROR", "{\"message\":\"Loi CSDL!\"}");
         cJSON_Delete(root);
         return;
     }
     sqlite3_bind_text(stmt, 1, uname, -1, SQLITE_STATIC);
-    sqlite3_bind_text(stmt, 2, pass, -1, SQLITE_STATIC);
-    sqlite3_bind_text(stmt, 3, role, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 2, pw_hash, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 3, email ? email : "", -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 4, role, -1, SQLITE_STATIC);
     int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
 

@@ -66,16 +66,22 @@ void dispatch_command(ClientSession *client, char *line) {
     } else if (strcmp(cmd, "LOGOUT") == 0) {
         handle_client_disconnect_from_rooms(g_db, client->sock_fd);
         handle_logout(client);
+    } else if (strcmp(cmd, "GET_PROFILE") == 0) {
+        handle_get_profile(g_db, client);
+    } else if (strcmp(cmd, "UPDATE_PROFILE") == 0) {
+        handle_update_profile(g_db, client, payload);
     } else if (strcmp(cmd, "GET_QUESTIONS") == 0) {
         handle_get_questions(g_db, client, payload);
     } else if (strcmp(cmd, "ADD_QUESTION") == 0) {
         handle_add_question(g_db, client, payload);
+    } else if (strcmp(cmd, "IMPORT_QUESTIONS") == 0) {
+        handle_import_questions(g_db, client, payload);
     } else if (strcmp(cmd, "UPDATE_QUESTION") == 0) {
         handle_update_question(g_db, client, payload);
     } else if (strcmp(cmd, "DELETE_QUESTION") == 0) {
         handle_delete_question(g_db, client, payload);
     } else if (strcmp(cmd, "GET_CATEGORIES") == 0) {
-        handle_get_categories(g_db, client);
+        handle_get_categories(g_db, client, payload);
     } else if (strcmp(cmd, "GET_STUDENTS_LIST") == 0) {
         handle_get_students_list(g_db, client, payload);
     } else if (strcmp(cmd, "GET_ALL_USERS") == 0) {

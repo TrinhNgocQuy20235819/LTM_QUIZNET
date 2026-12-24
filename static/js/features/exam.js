@@ -391,12 +391,29 @@ class ExamEngine {
 // Khởi tạo instance toàn cục
 const examEngine = new ExamEngine();
 
-// Phát hiện chuyển tab khi đang làm bài thi phòng
+window.isExamRoomActive = function() {
+  const viewExam = document.getElementById('view-exam');
+  return Boolean(
+    typeof examEngine !== 'undefined' &&
+    examEngine.mode === 'room' &&
+    !examEngine.isSubmitted &&
+    examEngine.roomCode &&
+    viewExam &&
+    viewExam.classList.contains('active')
+  );
+};
+
+// Phát hiện chuyển tab khi đang làm bài thi phòng (trì hoãn nhẹ để bỏ qua thao tác F5/reload)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && examEngine.mode === 'room' && !examEngine.isSubmitted && examEngine.roomCode) {
-    const viewExam = document.getElementById('view-exam');
-    if (viewExam && viewExam.classList.contains('active') && window.wsClient) {
-      window.wsClient.sendCmd('TAB_SWITCH', { room_id: Number(examEngine.roomCode) });
+  if (!document.hidden) return;
+  if (typeof WSBridge !== 'undefined' && WSBridge.isPageUnloading) return;
+  if (!window.isExamRoomActive()) return;
+
+  const rid = Number(examEngine.roomCode);
+  setTimeout(() => {
+    if (typeof WSBridge !== 'undefined' && WSBridge.isPageUnloading) return;
+    if (document.hidden && window.isExamRoomActive() && Number(examEngine.roomCode) === rid && window.wsClient) {
+      window.wsClient.sendCmd('TAB_SWITCH', { room_id: rid });
     }
-  }
+  }, 150);
 });

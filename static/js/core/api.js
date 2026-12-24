@@ -36,11 +36,11 @@ const API = {
     };
   },
 
-  async register(username, password, full_name, student_code = '', class_name = '', course = '') {
+  async register(username, password, full_name, student_code = '', class_name = '', course = '', email = '', strict_strength = true) {
     sessionStorage.removeItem('quiz_session_creds');
     await WSBridge.request(
       'REGISTER',
-      { username, password, full_name, student_code, class_name, course },
+      { username, password, full_name, student_code, class_name, course, email, strict_strength },
       ['REGISTER_OK'],
       ['REGISTER_ERR']
     );
@@ -54,10 +54,27 @@ const API = {
     return await WSBridge.request('LOGOUT', {}, ['LOGOUT_OK']);
   },
 
+  async getProfile() {
+    return await WSBridge.request('GET_PROFILE', {}, ['PROFILE_DATA']);
+  },
+
+  async updateProfile(profileData) {
+    const res = await WSBridge.request('UPDATE_PROFILE', profileData, ['UPDATE_PROFILE_OK']);
+    if (res.password_changed && profileData.new_password && window.appState?.userName) {
+      try {
+        sessionStorage.setItem('quiz_session_creds', JSON.stringify({
+          username: window.appState.userName,
+          password: profileData.new_password
+        }));
+      } catch (_) {}
+    }
+    return res;
+  },
+
   // ================= 2. NGÂN HÀNG CÂU HỎI (CHỈ GIẢNG VIÊN) =================
-  async getCategories() {
+  async getCategories(purpose = 'all') {
     try {
-      return await WSBridge.request('GET_CATEGORIES', {}, ['CATEGORIES_LIST']);
+      return await WSBridge.request('GET_CATEGORIES', { purpose }, ['CATEGORIES_LIST']);
     } catch (err) {
       console.error('Lỗi khi tải danh mục chủ đề:', err);
       return { categories: [] };
@@ -93,6 +110,14 @@ const API = {
       'DELETE_QUESTION',
       { id: questionId },
       ['DELETE_QUESTION_OK']
+    );
+  },
+
+  async importQuestions(questions) {
+    return await WSBridge.request(
+      'IMPORT_QUESTIONS',
+      { questions },
+      ['IMPORT_QUESTIONS_OK']
     );
   },
 

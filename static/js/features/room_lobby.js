@@ -200,7 +200,8 @@ window.joinRoom = function(roomCode) {
         questions: msg.questions,
         durationSeconds: msg.duration_seconds,
         roomCode: msg.room_code,
-        roomName: msg.room_name
+        roomName: msg.room_name,
+        initialTabSwitches: msg.tab_switches || 0
       });
     },
 
@@ -212,10 +213,12 @@ window.joinRoom = function(roomCode) {
         durationSeconds: msg.remaining_seconds,
         roomCode: roomCode,
         roomName: msg.room_name || `Phòng ${roomCode}`,
-        initialAnswers: msg.saved_answers || {}
+        initialAnswers: msg.saved_answers || {},
+        initialTabSwitches: msg.tab_switches || 0
       });
       if (msg.is_submitted) {
         examEngine.isSubmitted = true;
+        examEngine.exitExamFocusMode();
         window.showToast('Bạn đã nộp bài trước đó, đang chờ phòng thi kết thúc.', 'info');
       }
     },
@@ -231,6 +234,9 @@ window.joinRoom = function(roomCode) {
 
     onExamFinished: (msg) => {
       sessionStorage.removeItem('active_exam_room');
+      if (typeof examEngine !== 'undefined' && typeof examEngine.exitExamFocusMode === 'function') {
+        examEngine.exitExamFocusMode();
+      }
       if (window.appState.isCurrentHost) {
         window.showToast('Kỳ thi đã kết thúc! Bạn có thể Công bố kết quả cho thí sinh.', 'info');
         renderLobbyWaitingRoom(roomCode, { ...window.appState.currentRoomInfo, status: 'finished' });
@@ -250,6 +256,9 @@ window.joinRoom = function(roomCode) {
 
     onError: (errMsg) => {
       sessionStorage.removeItem('active_exam_room');
+      if (typeof examEngine !== 'undefined' && typeof examEngine.exitExamFocusMode === 'function') {
+        examEngine.exitExamFocusMode();
+      }
       window.showToast(errMsg, 'error');
       switchTab('rooms');
     }

@@ -704,6 +704,7 @@ void handle_join_room(sqlite3 *db, ClientSession *client, const char *payload) {
             cJSON_AddNumberToObject(res, "room_id", room->room_id);
             cJSON_AddStringToObject(res, "room_name", room->room_name);
             cJSON_AddNumberToObject(res, "remaining_seconds", rem_sec);
+            cJSON_AddNumberToObject(res, "tab_switches", p->tab_switches);
             cJSON_AddItemToObject(res, "questions", build_public_questions_json(db, p));
             cJSON_AddItemToObject(res, "saved_answers", saved_ans);
 
@@ -1045,6 +1046,7 @@ void handle_begin_exam(sqlite3 *db, ClientSession *client, const char *payload) 
     cJSON_AddNumberToObject(res, "room_id", room->room_id);
     cJSON_AddStringToObject(res, "room_name", room->room_name);
     cJSON_AddNumberToObject(res, "remaining_seconds", rem_sec);
+    cJSON_AddNumberToObject(res, "tab_switches", p->tab_switches);
     cJSON_AddItemToObject(res, "questions", build_public_questions_json(db, p));
     cJSON_AddItemToObject(res, "saved_answers", saved_ans);
 

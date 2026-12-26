@@ -102,8 +102,28 @@ class WebSocketClient {
 
     WSBridge.on('TAB_SWITCH_ALERT', (msg) => {
       if (window.showToast) {
-        window.showToast(`⚠️ Cảnh báo gian lận: ${msg.username || 'Sinh viên'} vừa chuyển tab!`, 'warning');
+        const extra = msg.auto_submitted ? ' — Hệ thống đã tự động thu bài!' : '';
+        window.showToast(`⚠️ Cảnh báo gian lận: ${msg.username || 'Sinh viên'} vừa rời màn hình (lần ${msg.tab_switches || 1}/3)${extra}`, 'warning');
       }
+    });
+
+    WSBridge.on('TAB_SWITCH_ACK', (msg) => {
+      if (typeof examEngine !== 'undefined' && typeof examEngine.syncTabSwitches === 'function') {
+        examEngine.syncTabSwitches(msg.tab_switches);
+      }
+    });
+
+    WSBridge.on('FORCE_AUTO_SUBMIT', (msg) => {
+      if (typeof examEngine !== 'undefined') {
+        examEngine.isSubmitted = true;
+        examEngine.stopTimer();
+        examEngine.exitExamFocusMode();
+      }
+      sessionStorage.removeItem('active_exam_room');
+      if (window.showToast) {
+        window.showToast('🚫 Bạn đã rời màn hình / chuyển tab quá 3 lần! Hệ thống đã tự động khóa và nộp bài.', 'error');
+      }
+      if (this.callbacks.onPersonalResult) this.callbacks.onPersonalResult(msg);
     });
 
     WSBridge.on('SCORES_PUBLISHED', (msg) => {
@@ -140,7 +160,8 @@ class WebSocketClient {
           callbacks.onExamReconnected({
             ...res,
             remaining_seconds: res.remaining_seconds || (res.duration_minutes || 15) * 60,
-            saved_answers: res.saved_answers || {}
+            saved_answers: res.saved_answers || {},
+            tab_switches: res.tab_switches || 0
           });
         }
       } else if (callbacks.onParticipantJoined) {

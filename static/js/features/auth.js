@@ -3,7 +3,35 @@
  */
 
 function initAuthSystem() {
+  if (typeof WSBridge !== 'undefined' && !window._forceLogoutListenerBound) {
+    window._forceLogoutListenerBound = true;
+    WSBridge.on('FORCE_LOGOUT', (data) => {
+      if (typeof examEngine !== 'undefined') {
+        if (typeof examEngine.stopTimer === 'function') examEngine.stopTimer();
+        if (typeof examEngine.exitExamFocusMode === 'function') examEngine.exitExamFocusMode();
+        examEngine.isSubmitted = true;
+      }
+      if (window.wsClient) window.wsClient.currentRoomCode = null;
+      window.appState.user = null;
+      window.appState.userName = '';
+      localStorage.removeItem('quiz_auth_user');
+      sessionStorage.removeItem('quiz_session_creds');
+      sessionStorage.removeItem('active_exam_room');
+      document.querySelectorAll('.modal-backdrop').forEach((m) => m.classList.remove('active'));
+      openAuthModal(false);
+      window.showToast(
+        data?.message || 'Phiên đăng nhập đã kết thúc do thay đổi quyền hoặc đăng nhập ở thiết bị khác!',
+        'warning'
+      );
+    });
+  }
+
   document.getElementById('btn-logout')?.addEventListener('click', async () => {
+    if (typeof window.isExamRoomActive === 'function' && window.isExamRoomActive()) {
+      if (typeof window.reportExamViolation === 'function') window.reportExamViolation('logout_blocked');
+      window.showToast('⚠️ Bạn đang làm bài thi! Không thể đổi tài khoản trước khi nộp bài.', 'warning');
+      return;
+    }
     wsClient.disconnectRoom();
     try {
       if (window.appState?.user) {
@@ -21,6 +49,11 @@ function initAuthSystem() {
   });
 
   document.getElementById('btn-user-profile')?.addEventListener('click', () => {
+    if (typeof window.isExamRoomActive === 'function' && window.isExamRoomActive()) {
+      if (typeof window.reportExamViolation === 'function') window.reportExamViolation('profile_blocked');
+      window.showToast('⚠️ Bạn đang làm bài thi! Không thể mở hồ sơ cá nhân trước khi nộp bài.', 'warning');
+      return;
+    }
     openProfileModal();
   });
 

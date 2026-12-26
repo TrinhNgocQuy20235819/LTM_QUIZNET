@@ -11,6 +11,29 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <dirent.h>
+#include <unistd.h>
+
+// Đá phiên đang online của tài khoản bị đổi quyền hoặc bị xóa (bắt đăng nhập lại)
+static void force_logout_target_sessions(sqlite3 *db, ClientSession all_clients[], int max_clients,
+                                       int skip_fd, int target_uid, const char *target_uname, const char *reason_msg) {
+    if (!all_clients || max_clients <= 0) return;
+    char body[256];
+    snprintf(body, sizeof(body), "{\"message\":\"%s\"}", reason_msg ? reason_msg : "Phien dang nhap da het hieu luc!");
+
+    for (int i = 0; i < max_clients; i++) {
+        if (all_clients[i].sock_fd >= 0 && all_clients[i].sock_fd != skip_fd && all_clients[i].is_logged_in) {
+            int match_id = (target_uid > 0 && all_clients[i].user_id == target_uid);
+            int match_name = (target_uname && *target_uname && strcmp(all_clients[i].username, target_uname) == 0);
+            if (match_id || match_name) {
+                int old_fd = all_clients[i].sock_fd;
+                handle_client_disconnect_from_rooms(db, old_fd);
+                send_line(old_fd, "FORCE_LOGOUT", body);
+                close(old_fd);
+                init_client_session(&all_clients[i]);
+            }
+        }
+    }
+}
 
 static int require_admin(ClientSession *client, const char *err_msg) {
     if (!client->is_logged_in || strcmp(client->role, "admin") != 0) {
@@ -110,8 +133,8 @@ void handle_get_all_users(sqlite3 *db, ClientSession *client) {
     cJSON_Delete(res);
 }
 
-// Cập nhật vai trò (student/teacher/admin) theo user_id hoặc username
-void handle_set_user_role(sqlite3 *db, ClientSession *client, const char *payload) {
+// Cập nhật vai trò (student/teacher/admin) theo user_id hoặc username và bắt đăng nhập lại nếu đang online
+void handle_set_user_role(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
     if (!require_admin(client, "Chi Admin moi co quyen phan quyen!")) return;
 
     cJSON *root = cJSON_Parse(payload);
@@ -140,6 +163,10 @@ void handle_set_user_role(sqlite3 *db, ClientSession *client, const char *payloa
         else sqlite3_bind_text(stmt, 2, target, -1, SQLITE_STATIC);
 
         if (sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db) > 0) {
+            force_logout_target_sessions(
+                db, all_clients, max_clients, client->sock_fd, uid, target,
+                "Quyen tai khoan cua ban vua duoc Admin cap nhat. Vui long dang nhap lai!"
+            );
             send_line(client->sock_fd, "SET_ROLE_OK", "{\"message\":\"Cap nhat phan quyen thanh cong!\"}");
             log_network_event(db, client, "SET_USER_ROLE", "OK", target ? target : "by_id");
         } else {
@@ -202,8 +229,8 @@ void handle_admin_create_user(sqlite3 *db, ClientSession *client, const char *pa
     cJSON_Delete(root);
 }
 
-// Xóa tài khoản người dùng (bảo vệ admin gốc và chính mình)
-void handle_delete_user(sqlite3 *db, ClientSession *client, const char *payload) {
+// Xóa tài khoản người dùng (bảo vệ admin gốc và chính mình, đá phiên đang online nếu có)
+void handle_delete_user(sqlite3 *db, ClientSession *client, ClientSession all_clients[], int max_clients, const char *payload) {
     if (!require_admin(client, "Chi Admin moi co quyen xoa tai khoan!")) return;
 
     cJSON *root = cJSON_Parse(payload);
@@ -224,6 +251,10 @@ void handle_delete_user(sqlite3 *db, ClientSession *client, const char *payload)
         else sqlite3_bind_text(stmt, 1, uname ? uname : "", -1, SQLITE_STATIC);
 
         if (sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db) > 0) {
+            force_logout_target_sessions(
+                db, all_clients, max_clients, client->sock_fd, uid, uname,
+                "Tai khoan cua ban da bi Admin xoa khoi he thong!"
+            );
             send_line(client->sock_fd, "DELETE_USER_OK", "{\"message\":\"Da xoa tai khoan thanh cong!\"}");
             log_network_event(db, client, "DELETE_USER", "OK", uname ? uname : "by_id");
         } else {

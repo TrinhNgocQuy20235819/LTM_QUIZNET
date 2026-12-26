@@ -309,13 +309,38 @@
           </div>
 
           <!-- Nút nộp bài sớm & Nút kết thúc của Giảng viên -->
-          <div style="display: flex; gap: 0.5rem;">
+          <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+            <div class="exam-tab-warning-badge" id="exam-tab-warning-badge" style="display: none;" title="Quá 3 lần chuyển tab / rời màn hình hệ thống sẽ tự nộp bài">
+              🚨 Rời màn hình: <strong id="exam-tab-count">0</strong>/3
+            </div>
             <button class="btn btn-danger btn-sm" id="btn-host-end-exam" style="display: none;" title="Giảng viên kết thúc phòng thi và thu bài ngay">
               ⏹️ Kết Thúc Phòng Thi
             </button>
             <button class="btn btn-primary" id="btn-submit-exam">
               <span>🚩</span> Nộp Bài Sớm
             </button>
+          </div>
+        </div>
+
+        <!-- Lớp che bắt buộc toàn màn hình khi thoát ESC hoặc vừa F5 -->
+        <div class="exam-fullscreen-lock-overlay" id="exam-fullscreen-lock-overlay" style="display: none;">
+          <div class="exam-fullscreen-lock-card">
+            <div style="font-size: 2.8rem; margin-bottom: 0.75rem;">🖥️</div>
+            <h3 style="font-size: 1.3rem; font-weight: 800; margin-bottom: 0.6rem; color: #fff;">
+              Yêu Cầu Chế Độ Toàn Màn Hình
+            </h3>
+            <p style="font-size: 0.92rem; color: #cbd5e1; line-height: 1.55; margin-bottom: 1.35rem;">
+              Để đảm bảo công bằng phòng thi, đề thi được tạm ẩn khi bạn thoát khỏi chế độ toàn màn hình.<br>
+              <strong style="color: #fbbf24;">Chú ý: Quá 3 lần rời màn hình / chuyển tab, hệ thống sẽ tự động nộp bài!</strong>
+            </p>
+            <div style="display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap;">
+              <button type="button" class="btn btn-primary" id="btn-reenter-fullscreen">
+                🖥️ Bật Toàn Màn Hình &amp; Tiếp Tục Thi
+              </button>
+              <button type="button" class="btn btn-secondary" id="btn-overlay-submit-exam">
+                🚩 Nộp Bài Luôn
+              </button>
+            </div>
           </div>
         </div>
 

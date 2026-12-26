@@ -90,6 +90,11 @@ const WSBridge = {
         console.log('[WS RECV]', cmd, data);
 
         if (cmd === 'LOGIN_OK') ws._authed = true;
+        if (cmd === 'FORCE_LOGOUT') {
+          ws._forcedLogout = true;
+          sessionStorage.removeItem('quiz_session_creds');
+          sessionStorage.removeItem('active_exam_room');
+        }
 
         // 1. Khớp với request đang chờ Promise (RPC)
         for (let i = 0; i < this.pending.length; i++) {
@@ -134,12 +139,13 @@ const WSBridge = {
           req.reject(new Error('Mat ket noi WebSocket toi C Server'));
         }
 
-        if (this.isPageUnloading) return;
+        if (this.isPageUnloading || ws._forcedLogout) return;
 
-        // Nếu mất kết nối thật trong lúc đang thi phòng -> dừng đồng hồ và đưa về màn hình chờ
+        // Nếu mất kết nối thật trong lúc đang thi phòng -> dừng đồng hồ, thoát Fullscreen và đưa về màn hình chờ
         if (sessionStorage.getItem('active_exam_room')) {
-          if (typeof examEngine !== 'undefined' && typeof examEngine.stopTimer === 'function') {
-            examEngine.stopTimer();
+          if (typeof examEngine !== 'undefined') {
+            if (typeof examEngine.stopTimer === 'function') examEngine.stopTimer();
+            if (typeof examEngine.exitExamFocusMode === 'function') examEngine.exitExamFocusMode();
           }
           document.querySelectorAll('.tab-pane').forEach((el) => el.classList.remove('active'));
           const waitView = document.getElementById('view-room-lobby');

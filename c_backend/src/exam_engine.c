@@ -212,6 +212,67 @@ void handle_update_answer(sqlite3 *db, ClientSession *client, const char *payloa
     (void)db;
 }
 
+// Hàm dùng chung chấm điểm, gửi kết quả nộp bài cho thí sinh và báo Giảng viên (đã khóa room_lock bên ngoài)
+static void finalize_participant_submission(sqlite3 *db, ExamRoom *room, Participant *p,
+                                            int target_fd, const char *uname,
+                                            const char *resp_cmd, const char *reason) {
+    cJSON *details = grade_single_participant(db, room, p);
+
+    int can_show_scores = (strcmp(room->room_type, "practice") == 0 || room->scores_published);
+    int can_show_details = (strcmp(room->room_type, "practice") == 0 || room->details_published);
+
+    cJSON *res = cJSON_CreateObject();
+    cJSON_AddNumberToObject(res, "room_id", room->room_id);
+    cJSON_AddStringToObject(res, "room_name", room->room_name);
+    cJSON_AddNumberToObject(res, "total_questions", p->num_questions);
+    cJSON_AddNumberToObject(res, "answered_count", p->num_questions - p->unanswered_count);
+    cJSON_AddNumberToObject(res, "unanswered_count", p->unanswered_count);
+    cJSON_AddNumberToObject(res, "duration_seconds", p->duration_seconds);
+    cJSON_AddNumberToObject(res, "tab_switches", p->tab_switches);
+    cJSON_AddBoolToObject(res, "scores_published", can_show_scores);
+    cJSON_AddBoolToObject(res, "details_published", can_show_details);
+    if (reason && *reason) cJSON_AddStringToObject(res, "reason", reason);
+
+    if (can_show_scores) {
+        cJSON_AddNumberToObject(res, "score", p->score);
+        cJSON_AddNumberToObject(res, "correct_count", p->correct_count);
+        cJSON_AddNumberToObject(res, "wrong_count", p->wrong_count);
+    }
+    if (can_show_details) {
+        cJSON_AddItemToObject(res, "details", details);
+    } else {
+        cJSON_Delete(details);
+    }
+
+    if (target_fd > 0) {
+        char *res_str = cJSON_PrintUnformatted(res);
+        send_line(target_fd, resp_cmd, res_str);
+        free(res_str);
+    }
+    cJSON_Delete(res);
+
+    // Thông báo real-time cho Giảng viên đang mở Trang quản lý phòng thi
+    for (int i = 0; i < room->participant_count; i++) {
+        if (room->participants[i].is_host && room->participants[i].sock_fd > 0) {
+            char notif[160];
+            snprintf(notif, sizeof(notif), "{\"room_id\":%d,\"username\":\"%s\"}", room->room_id, uname ? uname : "");
+            send_line(room->participants[i].sock_fd, "NEW_SUBMISSION", notif);
+        }
+    }
+
+    // Nếu là phòng luyện tập cá nhân -> đánh dấu hoàn thành phòng luôn
+    if (strcmp(room->room_type, "practice") == 0) {
+        room->status = ROOM_FINISHED;
+        const char *sql_fin = "UPDATE rooms SET status = 'finished' WHERE id = ?;";
+        sqlite3_stmt *st = NULL;
+        if (sqlite3_prepare_v2(db, sql_fin, -1, &st, NULL) == SQLITE_OK) {
+            sqlite3_bind_int(st, 1, room->room_id);
+            sqlite3_step(st);
+            sqlite3_finalize(st);
+        }
+    }
+}
+
 /**
  * Xử lý thí sinh nộp bài sớm hoặc nộp bài luyện tập (CMD: SUBMIT_EXAM).
  * Chấm điểm ngay, lưu kết quả vào bảng `participants` và trả chi tiết đáp án + giải thích.
@@ -277,57 +338,7 @@ void handle_submit_exam(sqlite3 *db, ClientSession *client, const char *payload)
     }
     cJSON_Delete(root);
 
-    cJSON *details = grade_single_participant(db, room, p);
-
-    int can_show_scores = (strcmp(room->room_type, "practice") == 0 || room->scores_published);
-    int can_show_details = (strcmp(room->room_type, "practice") == 0 || room->details_published);
-
-    cJSON *res = cJSON_CreateObject();
-    cJSON_AddNumberToObject(res, "room_id", room->room_id);
-    cJSON_AddStringToObject(res, "room_name", room->room_name);
-    cJSON_AddNumberToObject(res, "total_questions", p->num_questions);
-    cJSON_AddNumberToObject(res, "answered_count", p->num_questions - p->unanswered_count);
-    cJSON_AddNumberToObject(res, "unanswered_count", p->unanswered_count);
-    cJSON_AddNumberToObject(res, "duration_seconds", p->duration_seconds);
-    cJSON_AddBoolToObject(res, "scores_published", can_show_scores);
-    cJSON_AddBoolToObject(res, "details_published", can_show_details);
-
-    if (can_show_scores) {
-        cJSON_AddNumberToObject(res, "score", p->score);
-        cJSON_AddNumberToObject(res, "correct_count", p->correct_count);
-        cJSON_AddNumberToObject(res, "wrong_count", p->wrong_count);
-    }
-    if (can_show_details) {
-        cJSON_AddItemToObject(res, "details", details);
-    } else {
-        cJSON_Delete(details);
-    }
-
-    char *res_str = cJSON_PrintUnformatted(res);
-    send_line(client->sock_fd, "SUBMIT_EXAM_OK", res_str);
-    free(res_str);
-    cJSON_Delete(res);
-
-    // Thông báo real-time cho Giảng viên đang mở Trang quản lý phòng thi
-    for (int i = 0; i < room->participant_count; i++) {
-        if (room->participants[i].is_host && room->participants[i].sock_fd > 0) {
-            char notif[160];
-            snprintf(notif, sizeof(notif), "{\"room_id\":%d,\"username\":\"%s\"}", room->room_id, client->username);
-            send_line(room->participants[i].sock_fd, "NEW_SUBMISSION", notif);
-        }
-    }
-
-    // Nếu là phòng luyện tập cá nhân -> đánh dấu hoàn thành phòng luôn
-    if (strcmp(room->room_type, "practice") == 0) {
-        room->status = ROOM_FINISHED;
-        const char *sql_fin = "UPDATE rooms SET status = 'finished' WHERE id = ?;";
-        sqlite3_stmt *st = NULL;
-        if (sqlite3_prepare_v2(db, sql_fin, -1, &st, NULL) == SQLITE_OK) {
-            sqlite3_bind_int(st, 1, room->room_id);
-            sqlite3_step(st);
-            sqlite3_finalize(st);
-        }
-    }
+    finalize_participant_submission(db, room, p, client->sock_fd, client->username, "SUBMIT_EXAM_OK", NULL);
 
     pthread_mutex_unlock(&room->room_lock);
 
@@ -571,24 +582,45 @@ void handle_tab_switch(sqlite3 *db, ClientSession *client, const char *payload) 
     pthread_mutex_lock(&room->room_lock);
     int host_fd = -1;
     int count = 0;
+    int auto_submitted = 0;
+    Participant *target_p = NULL;
     for (int i = 0; i < room->participant_count; i++) {
         if (room->participants[i].is_host) host_fd = room->participants[i].sock_fd;
-        if (room->participants[i].user_id == client->user_id) {
-            room->participants[i].tab_switches++;
-            count = room->participants[i].tab_switches;
+        if (room->participants[i].user_id == client->user_id && !room->participants[i].is_host) {
+            target_p = &room->participants[i];
+        }
+    }
+    if (target_p && !target_p->is_submitted && target_p->started_at > 0) {
+        target_p->tab_switches++;
+        count = target_p->tab_switches;
+        if (count > 3 && strcmp(room->room_type, "exam") == 0) {
+            auto_submitted = 1;
         }
     }
     if (host_fd > 0 && count > 0) {
-        char alert[200];
-        snprintf(alert, sizeof(alert), "{\"room_id\":%d,\"username\":\"%s\",\"tab_switches\":%d}",
-                 room_id, client->username, count);
+        char alert[240];
+        snprintf(alert, sizeof(alert),
+                 "{\"room_id\":%d,\"username\":\"%s\",\"tab_switches\":%d,\"auto_submitted\":%s}",
+                 room_id, client->username, count, auto_submitted ? "true" : "false");
         send_line(host_fd, "TAB_SWITCH_ALERT", alert);
+    }
+    if (count > 0) {
+        char ack[200];
+        snprintf(ack, sizeof(ack),
+                 "{\"room_id\":%d,\"tab_switches\":%d,\"max_allowed\":3,\"auto_submitted\":%s}",
+                 room_id, count, auto_submitted ? "true" : "false");
+        send_line(client->sock_fd, "TAB_SWITCH_ACK", ack);
+    }
+    if (auto_submitted && target_p) {
+        finalize_participant_submission(db, room, target_p, client->sock_fd, client->username,
+                                        "FORCE_AUTO_SUBMIT", "MAX_TAB_SWITCH");
     }
     pthread_mutex_unlock(&room->room_lock);
 
     char log_det[128];
-    snprintf(log_det, sizeof(log_det), "RoomID=%d | TabSwitchCount=%d", room_id, count);
-    log_network_event(db, client, "TAB_SWITCH", "WARN", log_det);
+    snprintf(log_det, sizeof(log_det), "RoomID=%d | TabSwitchCount=%d%s",
+             room_id, count, auto_submitted ? " | AUTO_SUBMITTED" : "");
+    log_network_event(db, client, auto_submitted ? "AUTO_SUBMIT_TAB_SWITCH" : "TAB_SWITCH", "WARN", log_det);
 }
 
 void handle_get_my_room_result(sqlite3 *db, ClientSession *client, const char *payload) {

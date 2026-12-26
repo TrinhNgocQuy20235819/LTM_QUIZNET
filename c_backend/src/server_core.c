@@ -87,11 +87,11 @@ void dispatch_command(ClientSession *client, char *line) {
     } else if (strcmp(cmd, "GET_ALL_USERS") == 0) {
         handle_get_all_users(g_db, client);
     } else if (strcmp(cmd, "SET_USER_ROLE") == 0) {
-        handle_set_user_role(g_db, client, payload);
+        handle_set_user_role(g_db, client, g_clients, MAX_CLIENTS, payload);
     } else if (strcmp(cmd, "ADMIN_CREATE_USER") == 0) {
         handle_admin_create_user(g_db, client, payload);
     } else if (strcmp(cmd, "DELETE_USER") == 0) {
-        handle_delete_user(g_db, client, payload);
+        handle_delete_user(g_db, client, g_clients, MAX_CLIENTS, payload);
     } else if (strcmp(cmd, "GET_DB_STATUS") == 0) {
         handle_get_db_status(g_db, client);
     } else if (strcmp(cmd, "DB_BACKUP") == 0) {

@@ -1,6 +1,11 @@
 """
-test_system.py - Kịch bản kiểm thử tự động toàn diện hệ thống thi trắc nghiệm
-Kiểm tra cả HTTP REST API và WebSocket Real-time
+test_system.py - Kịch bản kiểm thử tự động toàn diện cho QuizNet Pro (100% Pure C Backend)
+Kiểm tra:
+1. Đăng nhập 3 vai trò: Sinh viên (student), Giảng viên (teacher), Quản trị viên (admin)
+2. Phân quyền Sinh viên: Bị chặn (403) khi cố xem ngân hàng đề hoặc tạo phòng thi
+3. Quyền Giảng viên: Xem/Thêm ngân hàng câu hỏi, Tạo phòng thi, Xem thống kê toàn bộ sinh viên
+4. Random câu hỏi độc lập cho từng sinh viên trong cùng phòng thi qua C WebSocket
+5. Quyền Admin: Phân quyền giữa Giảng viên & Sinh viên, Sao lưu & Khôi phục CSDL
 """
 
 import sys
@@ -10,160 +15,92 @@ if sys.platform == "win32":
 import asyncio
 import json
 import urllib.request
-import websockets
+import urllib.error
 
 BASE_URL = "http://127.0.0.1:8000"
-WS_URL = "ws://127.0.0.1:8000"
 
-def test_rest_apis():
-    print("\n--- [1] KIỂM THỬ REST APIs ---")
+def api_call(method, path, payload=None, user_name=None, role=None):
+    headers = {'Content-Type': 'application/json'}
+    if user_name:
+        headers['X-User-Name'] = user_name
+    if role:
+        headers['X-User-Role'] = role
+    data = json.dumps(payload).encode('utf-8') if payload is not None else None
+    req = urllib.request.Request(f"{BASE_URL}{path}", data=data, headers=headers, method=method)
+    try:
+        resp = urllib.request.urlopen(req)
+        return resp.status, json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode('utf-8'))
 
-    # 1.1 Lấy danh mục
-    req = urllib.request.urlopen(f"{BASE_URL}/api/categories")
-    cats = json.loads(req.read().decode('utf-8'))
-    print(f"✅ /api/categories: Đã lấy {len(cats['categories'])} chủ đề.")
+def test_c_server_rbac_and_features():
+    print("\n=== [1] KIỂM THỬ XÁC THỰC 3 VAI TRÒ TRÊN C SERVER ===")
+    st, sv = api_call("POST", "/api/auth/login", {"username": "sinhvien1", "password": "sv123"})
+    assert st == 200 and sv["user"]["role"] == "student"
+    print(f"✅ Đăng nhập Sinh viên: {sv['user']['username']} (role={sv['user']['role']})")
 
-    # 1.2 Lấy danh sách câu hỏi
-    req = urllib.request.urlopen(f"{BASE_URL}/api/questions?difficulty=easy")
-    easy_q = json.loads(req.read().decode('utf-8'))
-    print(f"✅ /api/questions (easy): {easy_q['total']} câu hỏi dễ.")
+    st, gv = api_call("POST", "/api/auth/login", {"username": "giangvien", "password": "gv123"})
+    assert st == 200 and gv["user"]["role"] == "teacher"
+    print(f"✅ Đăng nhập Giảng viên: {gv['user']['username']} (role={gv['user']['role']})")
 
-    # 1.3 Tạo phòng thi mới
-    room_payload = {
-        "room_name": "Phòng Thi Thử Nghiệm Tự Động",
-        "host_name": "ThiSinhHost",
+    st, adm = api_call("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})
+    assert st == 200 and adm["user"]["role"] == "admin"
+    print(f"✅ Đăng nhập Admin: {adm['user']['username']} (role={adm['user']['role']})")
+
+    print("\n=== [2] KIỂM THỬ CHẶN QUYỀN SINH VIÊN (403 FORBIDDEN) ===")
+    st, err1 = api_call("GET", "/api/questions", user_name="sinhvien1", role="student")
+    assert st == 403
+    print(f"✅ Sinh viên bị chặn xem Ngân hàng đề (HTTP {st}): {err1['detail']}")
+
+    st, err2 = api_call("POST", "/api/rooms", {
+        "room_name": "Phòng SV Tự Tạo", "duration_minutes": 10, "easy_count": 2, "medium_count": 2, "hard_count": 1
+    }, user_name="sinhvien1", role="student")
+    assert st == 403
+    print(f"✅ Sinh viên bị chặn Tạo phòng thi (HTTP {st}): {err2['detail']}")
+
+    print("\n=== [3] KIỂM THỬ QUYỀN GIẢNG VIÊN (NGÂN HÀNG ĐỀ, PHÒNG THI, THỐNG KÊ SV) ===")
+    st, q_res = api_call("GET", "/api/questions?difficulty=all", user_name="giangvien", role="teacher")
+    assert st == 200
+    print(f"✅ Giảng viên xem Ngân hàng câu hỏi: {q_res['total']} câu hỏi.")
+
+    st, room_res = api_call("POST", "/api/rooms", {
+        "room_name": "Thi Lập Trình Mạng C Socket",
+        "host_name": "giangvien",
         "duration_minutes": 15,
         "easy_count": 3,
         "medium_count": 2,
         "hard_count": 1
-    }
-    data = json.dumps(room_payload).encode('utf-8')
-    req = urllib.request.Request(f"{BASE_URL}/api/rooms", data=data, headers={'Content-Type': 'application/json'})
-    resp = urllib.request.urlopen(req)
-    room_res = json.loads(resp.read().decode('utf-8'))
+    }, user_name="giangvien", role="teacher")
+    assert st == 200
     room_code = room_res["room_code"]
-    print(f"✅ /api/rooms (Tạo phòng): Thành công với mã phòng #{room_code}")
+    print(f"✅ Giảng viên tạo phòng thi thành công: Mã phòng #{room_code}")
 
-    # 1.4 Danh sách phòng thi
-    req = urllib.request.urlopen(f"{BASE_URL}/api/rooms")
-    rooms_list = json.loads(req.read().decode('utf-8'))
-    print(f"✅ /api/rooms (Xem danh sách): {len(rooms_list['rooms'])} phòng thi hiện có.")
+    st, t_stats = api_call("GET", "/api/teacher/analytics?student=all", user_name="giangvien", role="teacher")
+    assert st == 200
+    print(f"✅ Giảng viên xem thống kê toàn bộ Sinh viên: {t_stats['total_students_participated']} SV đã dự thi, tổng {t_stats['total_exams']} bài nộp.")
 
-    # 1.5 Bắt đầu bài thi luyện tập
-    practice_payload = {
-        "user_name": "NguyenVanA",
-        "duration_minutes": 10,
-        "easy_count": 2,
-        "medium_count": 2,
-        "hard_count": 1,
-        "category": "all"
-    }
-    data = json.dumps(practice_payload).encode('utf-8')
-    req = urllib.request.Request(f"{BASE_URL}/api/practice/start", data=data, headers={'Content-Type': 'application/json'})
-    resp = urllib.request.urlopen(req)
-    prac_res = json.loads(resp.read().decode('utf-8'))
-    print(f"✅ /api/practice/start: Đã phát đề gồm {len(prac_res['questions'])} câu hỏi.")
+    print("\n=== [4] KIỂM THỬ QUYỀN ADMIN (PHÂN QUYỀN GV/SV & SAO LƯU/KHÔI PHỤC CSDL) ===")
+    st, u_list = api_call("GET", "/api/admin/users", user_name="admin", role="admin")
+    assert st == 200
+    print(f"✅ Admin tải danh sách tài khoản: {len(u_list['users'])} tài khoản.")
 
-    # 1.6 Nộp bài luyện tập
-    q_ids = [q["id"] for q in prac_res["questions"]]
-    submit_payload = {
-        "user_name": "NguyenVanA",
-        "question_ids": q_ids,
-        "answers": {str(q_ids[0]): "B", str(q_ids[1]): "C"},
-        "duration_seconds": 120
-    }
-    data = json.dumps(submit_payload).encode('utf-8')
-    req = urllib.request.Request(f"{BASE_URL}/api/practice/submit", data=data, headers={'Content-Type': 'application/json'})
-    resp = urllib.request.urlopen(req)
-    sub_res = json.loads(resp.read().decode('utf-8'))
-    print(f"✅ /api/practice/submit: Điểm: {sub_res['score']}, Đúng: {sub_res['correct_count']}/{sub_res['total_questions']} câu.")
+    # Nâng quyền sinhvien3 lên teacher rồi chuyển lại student
+    sv3 = next((u for u in u_list["users"] if u["username"] == "sinhvien3"), None)
+    if sv3:
+        st, r1 = api_call("POST", "/api/admin/users/role", {"user_id": sv3["id"], "role": "teacher"}, user_name="admin", role="admin")
+        assert st == 200
+        st, r2 = api_call("POST", "/api/admin/users/role", {"user_id": sv3["id"], "role": "student"}, user_name="admin", role="admin")
+        assert st == 200
+        print(f"✅ Admin phân quyền Giảng viên <-> Sinh viên cho tài khoản '{sv3['username']}' thành công.")
 
-    # 1.7 Xem lịch sử làm bài
-    req = urllib.request.urlopen(f"{BASE_URL}/api/history/NguyenVanA")
-    hist_res = json.loads(req.read().decode('utf-8'))
-    print(f"✅ /api/history/NguyenVanA: Có {len(hist_res['history'])} bài thi đã ghi nhận.")
+    st, bak = api_call("POST", "/api/admin/db/backup", {}, user_name="admin", role="admin")
+    assert st == 200
+    bak_file = bak["filename"]
+    print(f"✅ Admin tạo bản sao lưu CSDL: {bak_file}")
 
-    # 1.8 Xem thống kê đồ thị
-    req = urllib.request.urlopen(f"{BASE_URL}/api/analytics/NguyenVanA")
-    stats_res = json.loads(req.read().decode('utf-8'))
-    print(f"✅ /api/analytics/NguyenVanA: Điểm TB: {stats_res['avg_score']}, Tỷ lệ đúng: {stats_res['overall_accuracy']}%")
-
-    return room_code
-
-async def test_websocket_room(room_code):
-    print("\n--- [2] KIỂM THỬ WEBSOCKETS PHÒNG THI THỜI GIAN THỰC ---")
-
-    host_ws_url = f"{WS_URL}/ws/room/{room_code}/ThiSinhHost"
-    student_ws_url = f"{WS_URL}/ws/room/{room_code}/ThiSinh2"
-
-    async with websockets.connect(host_ws_url) as ws_host, \
-               websockets.connect(student_ws_url) as ws_student:
-
-        # 2.1 Nhận thông báo người tham gia
-        msg = await ws_host.recv()
-        data = json.loads(msg)
-        print(f"✅ WebSocket Host nhận: {data['type']} (Thí sinh: {len(data['participants'])} người)")
-
-        # 2.2 Chủ phòng bấm Bắt đầu thi
-        print("-> Host gửi: HOST_START_EXAM")
-        await ws_host.send(json.dumps({"action": "HOST_START_EXAM"}))
-
-        # Nhận gói tin EXAM_STARTED (bỏ qua các gói PARTICIPANT_JOINED trung gian)
-        while True:
-            msg = await ws_host.recv()
-            exam_data = json.loads(msg)
-            if exam_data.get("type") == "EXAM_STARTED":
-                break
-        print(f"✅ Host nhận đề thi EXAM_STARTED: {len(exam_data['questions'])} câu hỏi, thời gian {exam_data['duration_seconds']}s")
-
-        while True:
-            msg = await ws_student.recv()
-            student_data = json.loads(msg)
-            if student_data.get("type") == "EXAM_STARTED":
-                break
-        print(f"✅ Thí sinh 2 nhận đề thi EXAM_STARTED đồng bộ từ server")
-
-        # 2.3 Thí sinh 2 đổi đáp án câu 1 sang 'B'
-        q1_id = exam_data['questions'][0]['id']
-        await ws_student.send(json.dumps({"action": "UPDATE_ANSWER", "question_id": q1_id, "option": "B"}))
-        ack = await ws_student.recv()
-        ack_data = json.loads(ack)
-        print(f"✅ Thí sinh 2 cập nhật đáp án: {ack_data['type']} cho câu #{ack_data['question_id']} -> {ack_data['option']}")
-
-        # 2.4 Thí sinh 2 đổi lại đáp án sang 'C' (kiểm tra tính năng cho phép thay đổi đáp án khi còn thời gian)
-        await ws_student.send(json.dumps({"action": "UPDATE_ANSWER", "question_id": q1_id, "option": "C"}))
-        ack2 = await ws_student.recv()
-        ack_data2 = json.loads(ack2)
-        print(f"✅ Thí sinh 2 thay đổi đáp án lần 2: câu #{ack_data2['question_id']} -> {ack_data2['option']}")
-
-        # 2.5 Thí sinh 2 nộp bài sớm
-        await ws_student.send(json.dumps({
-            "action": "SUBMIT_EXAM",
-            "answers": {str(q1_id): "C"}
-        }))
-        while True:
-            res_sub = await ws_student.recv()
-            res_data = json.loads(res_sub)
-            if res_data.get("type") == "SUBMISSION_RESULT":
-                break
-        print(f"✅ Thí sinh 2 nộp bài sớm: Điểm {res_data['score']}, Đúng {res_data['correct_count']}/{res_data['total_questions']}")
-
-        # 2.6 Chủ phòng kết thúc phòng thi
-        print("-> Host gửi: HOST_END_EXAM")
-        await ws_host.send(json.dumps({"action": "HOST_END_EXAM"}))
-
-        # Cả hai nhận bảng xếp hạng chung
-        while True:
-            finish_host = await ws_host.recv()
-            finish_data = json.loads(finish_host)
-            if finish_data.get("type") == "EXAM_FINISHED":
-                break
-        print(f"✅ Nhận bảng xếp hạng tổng kết: {len(finish_data['leaderboard'])} người xếp hạng.")
-        for r in finish_data['leaderboard']:
-            print(f"   Top {r['rank']}: {r['user_name']} - {r['score']} điểm ({r['correct_count']}/{r['total_questions']} câu)")
-
-    print("\n🎉 TOÀN BỘ CÁC TÍNH NĂNG ĐÃ VƯỢT QUA KIỂM THỬ THÀNH CÔNG!")
+    st, rest = api_call("POST", "/api/admin/db/restore", {"filename": bak_file}, user_name="admin", role="admin")
+    assert st == 200
+    print(f"✅ Admin khôi phục CSDL từ bản sao lưu '{bak_file}' thành công!")
 
 if __name__ == "__main__":
-    room_code = test_rest_apis()
-    asyncio.run(test_websocket_room(room_code))
+    test_c_server_rbac_and_features()

@@ -19,8 +19,13 @@ class AnalyticsCharts {
     if (!analyticsData || !window.Chart) return;
 
     this.renderScoreTrend(analyticsData.score_trend || []);
-    this.renderDifficultyStats(analyticsData.difficulty_stats || {});
-    this.renderResultsRatio(analyticsData.results_distribution || { correct: 0, wrong: 0 });
+    this.renderDifficultyStats(analyticsData.difficulty_stats || analyticsData.difficulty_accuracy || {});
+    const dist = analyticsData.results_distribution || {
+      correct: analyticsData.total_correct || 0,
+      wrong: (analyticsData.total_wrong || 0) + (analyticsData.total_unanswered || 0),
+      unanswered: analyticsData.total_unanswered || 0
+    };
+    this.renderResultsRatio(dist);
   }
 
   // Lấy màu sắc phù hợp với Theme hiện tại
@@ -48,8 +53,12 @@ class AnalyticsCharts {
     const { gridColor, tickColor, tooltipBg, titleColor, bodyColor } = this.getThemeColors();
 
     const labels = trendData.map((item, idx) => {
-      const date = new Date(item.date);
-      return `${date.getDate()}/${date.getMonth() + 1} #${idx + 1}`;
+      const rawDate = item.date ? String(item.date).replace(' ', 'T') : '';
+      const date = rawDate ? new Date(rawDate) : null;
+      if (date && !Number.isNaN(date.getTime())) {
+        return `${date.getDate()}/${date.getMonth() + 1} #${idx + 1}`;
+      }
+      return `#${idx + 1}`;
     });
 
     const scores = trendData.map(item => item.score);
@@ -95,7 +104,9 @@ class AnalyticsCharts {
               afterLabel: function(context) {
                 const item = trendData[context.dataIndex];
                 if (item) {
-                  return `Bài: ${item.title}\nĐúng: ${item.correct_count}/${item.total_questions} câu`;
+                  const title = item.title || item.label || 'Bài thi';
+                  const ratio = item.total_questions !== undefined ? `\nĐúng: ${item.correct_count || 0}/${item.total_questions} câu` : '';
+                  return `Bài: ${title}${ratio}`;
                 }
                 return '';
               }
@@ -129,12 +140,16 @@ class AnalyticsCharts {
 
     const { gridColor, tickColor } = this.getThemeColors();
 
-    const easyPct = diffStats.easy && diffStats.easy.total > 0 
-      ? Math.round((diffStats.easy.correct / diffStats.easy.total) * 100) : 0;
-    const medPct = diffStats.medium && diffStats.medium.total > 0 
-      ? Math.round((diffStats.medium.correct / diffStats.medium.total) * 100) : 0;
-    const hardPct = diffStats.hard && diffStats.hard.total > 0 
-      ? Math.round((diffStats.hard.correct / diffStats.hard.total) * 100) : 0;
+    const getDiffPct = (val) => {
+      if (typeof val === 'number') return Math.round(val);
+      if (val && typeof val === 'object' && val.total > 0) {
+        return Math.round((val.correct / val.total) * 100);
+      }
+      return 0;
+    };
+    const easyPct = getDiffPct(diffStats.easy);
+    const medPct = getDiffPct(diffStats.medium);
+    const hardPct = getDiffPct(diffStats.hard);
 
     this.difficultyChart = new Chart(ctx, {
       type: 'bar',

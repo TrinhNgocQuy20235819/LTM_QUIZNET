@@ -18,10 +18,96 @@ class ExamEngine {
     this.timerInterval = null;
     this.isSubmitted = false;
     this.startTime = null;
+    this.tabSwitches = 0;
+    this.maxTabSwitches = 3;
+    this.lastViolationAt = 0;
+    this._bindFullscreenOverlayButtons();
+  }
+
+  _bindFullscreenOverlayButtons() {
+    if (this._overlayBound) return;
+    this._overlayBound = true;
+    document.getElementById('btn-reenter-fullscreen')?.addEventListener('click', async () => {
+      try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        }
+      } catch (_) {}
+      const overlay = document.getElementById('exam-fullscreen-lock-overlay');
+      if (overlay) overlay.style.display = 'none';
+    });
+    document.getElementById('btn-overlay-submit-exam')?.addEventListener('click', () => {
+      this.submitExam(true);
+    });
+  }
+
+  updateTabWarningDisplay() {
+    const badge = document.getElementById('exam-tab-warning-badge');
+    const cntEl = document.getElementById('exam-tab-count');
+    if (badge) badge.style.display = (this.mode === 'room') ? 'inline-flex' : 'none';
+    if (cntEl) cntEl.textContent = String(this.tabSwitches);
+    if (badge) {
+      if (this.tabSwitches >= this.maxTabSwitches) badge.classList.add('danger');
+      else badge.classList.remove('danger');
+    }
+  }
+
+  syncTabSwitches(count) {
+    this.tabSwitches = Math.max(0, Number(count || 0));
+    this.updateTabWarningDisplay();
+  }
+
+  async enterExamFocusMode() {
+    if (this.mode !== 'room') return;
+    document.body.classList.add('exam-mode-active');
+    this.updateTabWarningDisplay();
+
+    const overlay = document.getElementById('exam-fullscreen-lock-overlay');
+    if (document.documentElement.requestFullscreen) {
+      try {
+        if (!document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        }
+        if (overlay) overlay.style.display = 'none';
+      } catch (_) {
+        // Khi F5 reload chưa có thao tác click mới -> hiện overlay yêu cầu bấm để vào Fullscreen
+        if (overlay && !this.isSubmitted) overlay.style.display = 'flex';
+      }
+    }
+  }
+
+  exitExamFocusMode() {
+    document.body.classList.remove('exam-mode-active');
+    const overlay = document.getElementById('exam-fullscreen-lock-overlay');
+    if (overlay) overlay.style.display = 'none';
+    const badge = document.getElementById('exam-tab-warning-badge');
+    if (badge) badge.style.display = 'none';
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  // Lưu phòng đang thi vào sessionStorage để giữ trạng thái khi F5
+  saveActiveRoomState() {
+    if (this.mode !== 'room' || !this.roomCode) return;
+    try {
+      sessionStorage.setItem('active_exam_room', JSON.stringify({
+        roomCode: String(this.roomCode),
+        roomName: this.roomName || '',
+        endTime: Date.now() + Math.max(0, this.remainingSeconds) * 1000
+      }));
+    } catch (_) {}
+  }
+
+  stopTimer() {
+    if (this.timerInterval) {
+      clearInterval(this.timerInterval);
+      this.timerInterval = null;
+    }
   }
 
   // Khởi động phiên làm bài mới
-  initExam({ mode, questions, durationSeconds, roomCode = null, roomName = '', initialAnswers = {} }) {
+  initExam({ mode, questions, durationSeconds, roomCode = null, roomName = '', initialAnswers = {}, initialTabSwitches = 0 }) {
     this.mode = mode;
     this.questions = questions || [];
     this.totalDurationSeconds = durationSeconds;
@@ -33,6 +119,7 @@ class ExamEngine {
     this.flagged.clear();
     this.isSubmitted = false;
     this.startTime = Date.now();
+    this.tabSwitches = Number(initialTabSwitches || 0);
 
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
@@ -60,6 +147,12 @@ class ExamEngine {
     this.renderQuestion(0);
     this.startTimer();
     this.updateProgress();
+    if (mode === 'room' && roomCode) {
+      this.saveActiveRoomState();
+      this.enterExamFocusMode();
+    } else {
+      this.exitExamFocusMode();
+    }
   }
 
   // Khởi động đồng hồ đếm ngược
@@ -199,6 +292,12 @@ class ExamEngine {
     // Nếu ở chế độ phòng thi mạng, gửi gói tin WebSocket tới Server để lưu trữ thời gian thực
     if (this.mode === 'room' && window.wsClient) {
       window.wsClient.updateAnswer(questionIdStr, optionLetter);
+    } else if (this.mode === 'practice' && this.roomCode && typeof WSBridge !== 'undefined') {
+      WSBridge.request('UPDATE_ANSWER', {
+        room_id: Number(this.roomCode),
+        question_id: Number(questionIdStr),
+        answer: optionLetter
+      }, ['ANSWER_ACK']).catch(() => {});
     }
   }
 
@@ -290,43 +389,45 @@ class ExamEngine {
       if (unAns > 0) {
         confirmMsg += `\n⚠️ Chú ý: Còn ${unAns} câu bạn chưa trả lời!`;
       }
-      if (!confirm(confirmMsg)) {
+      if (!(await window.showConfirm(confirmMsg, { okText: 'Nộp bài' }))) {
         return;
       }
     }
 
     this.isSubmitted = true;
-    if (this.timerInterval) {
-      clearInterval(this.timerInterval);
-      this.timerInterval = null;
+    if (this.mode === 'room') {
+      sessionStorage.removeItem('active_exam_room');
     }
+    this.stopTimer();
+    this.exitExamFocusMode();
 
     const durationSeconds = Math.max(1, Math.round((Date.now() - this.startTime) / 1000));
 
     if (this.mode === 'room') {
       // Chế độ phòng thi mạng: Gửi kết quả qua WebSocket
-      if (window.wsClient) {
-        window.wsClient.submitExam(this.answers);
-      }
-      if (window.showToast) {
-        window.showToast('Đã nộp bài thành công! Đang chờ kết quả từ Server...', 'success');
+      const ok = window.wsClient ? await window.wsClient.submitExam(this.answers) : false;
+      if (!ok) {
+        this.isSubmitted = false;
+      } else if (window.showToast) {
+        window.showToast('Đã nộp bài thành công!', 'success');
       }
     } else {
-      // Chế độ luyện tập: Gửi REST API và nhận kết quả chi tiết tức thì
+      // Chế độ luyện tập: Gửi SUBMIT_EXAM qua WebSocket và nhận kết quả chi tiết tức thì
       try {
         const payload = {
-          user_name: window.appState ? window.appState.userName : 'Học Viên',
-          question_ids: this.questions.map(q => q.id),
+          room_id: Number(this.roomCode),
           answers: this.answers,
           duration_seconds: durationSeconds
         };
 
         const result = await API.submitPractice(payload);
-        if (result.success) {
+        if (result && result.score !== undefined) {
           this.showPracticeResultModal(result);
+          if (typeof loadPracticeRooms === 'function') loadPracticeRooms();
         }
       } catch (err) {
-        alert('Lỗi nộp bài luyện tập: ' + err.message);
+        this.isSubmitted = false;
+        window.showToast('Lỗi nộp bài luyện tập: ' + err.message, 'error');
       }
     }
   }
@@ -336,9 +437,14 @@ class ExamEngine {
     const modal = document.getElementById('modal-practice-result');
     if (!modal) return;
 
-    document.getElementById('pr-score-display').textContent = result.score.toFixed(1);
-    document.getElementById('pr-correct-display').textContent = `${result.correct_count}/${result.total_questions}`;
-    document.getElementById('pr-pct-display').textContent = `${result.percentage}%`;
+    const scoreVal = Number(result.score || 0);
+    const pct = result.total_questions > 0
+      ? Math.round((Number(result.correct_count || 0) / result.total_questions) * 100)
+      : 0;
+
+    document.getElementById('pr-score-display').textContent = scoreVal.toFixed(1);
+    document.getElementById('pr-correct-display').textContent = `${result.correct_count || 0}/${result.total_questions || 0}`;
+    document.getElementById('pr-pct-display').textContent = `${pct}%`;
 
     // Nhận xét
     let evalText = 'Cần nỗ lực hơn nữa!';
@@ -356,3 +462,85 @@ class ExamEngine {
 
 // Khởi tạo instance toàn cục
 const examEngine = new ExamEngine();
+
+window.isExamRoomActive = function() {
+  const viewExam = document.getElementById('view-exam');
+  return Boolean(
+    typeof examEngine !== 'undefined' &&
+    examEngine.mode === 'room' &&
+    !examEngine.isSubmitted &&
+    examEngine.roomCode &&
+    viewExam &&
+    viewExam.classList.contains('active')
+  );
+};
+
+// Hàm ghi nhận vi phạm rời màn hình / chuyển tab có chống trùng lặp (800ms) và bỏ qua lúc F5
+window.reportExamViolation = function(source = 'tab_switch') {
+  if (typeof WSBridge !== 'undefined' && WSBridge.isPageUnloading) return;
+  if (!window.isExamRoomActive()) return;
+
+  const now = Date.now();
+  if (now - examEngine.lastViolationAt < 800) return;
+  examEngine.lastViolationAt = now;
+
+  examEngine.tabSwitches = (examEngine.tabSwitches || 0) + 1;
+  examEngine.updateTabWarningDisplay();
+
+  const rid = Number(examEngine.roomCode);
+  if (window.wsClient) {
+    window.wsClient.sendCmd('TAB_SWITCH', { room_id: rid, source });
+  }
+
+  if (window.showToast) {
+    if (examEngine.tabSwitches < examEngine.maxTabSwitches) {
+      window.showToast(
+        `⚠️ Cảnh báo chuyển tab/rời màn hình lần ${examEngine.tabSwitches}/${examEngine.maxTabSwitches}! Quá 3 lần hệ thống sẽ tự động nộp bài.`,
+        'warning'
+      );
+    } else if (examEngine.tabSwitches === examEngine.maxTabSwitches) {
+      window.showToast(
+        `🚨 Cảnh báo CUỐI CÙNG (${examEngine.tabSwitches}/${examEngine.maxTabSwitches})! Lần rời màn hình tiếp theo bài thi sẽ tự động nộp ngay!`,
+        'error'
+      );
+    }
+  }
+};
+
+// 1. Bắt chuyển tab / thu nhỏ trình duyệt / che kín màn hình (bỏ qua F5 reload)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || !window.isExamRoomActive()) return;
+  if (typeof WSBridge !== 'undefined' && WSBridge.isPageUnloading) return;
+  const rid = Number(examEngine.roomCode);
+  setTimeout(() => {
+    if (typeof WSBridge !== 'undefined' && WSBridge.isPageUnloading) return;
+    if (document.hidden && window.isExamRoomActive() && Number(examEngine.roomCode) === rid) {
+      window.reportExamViolation('visibility');
+    }
+  }, 150);
+});
+
+// 2. Bắt mất focus sang cửa sổ thu gọn / chia đôi màn hình / Alt+Tab (sửa Bug 1)
+window.addEventListener('blur', () => {
+  if (!window.isExamRoomActive()) return;
+  if (typeof WSBridge !== 'undefined' && WSBridge.isPageUnloading) return;
+  const rid = Number(examEngine.roomCode);
+  setTimeout(() => {
+    if (typeof WSBridge !== 'undefined' && WSBridge.isPageUnloading) return;
+    if (!document.hasFocus() && window.isExamRoomActive() && Number(examEngine.roomCode) === rid) {
+      window.reportExamViolation('window_blur');
+    }
+  }, 150);
+});
+
+// 3. Bắt thoát chế độ Toàn màn hình (ESC / F11) -> che đề thi & ghi nhận vi phạm
+document.addEventListener('fullscreenchange', () => {
+  if (!window.isExamRoomActive()) return;
+  const overlay = document.getElementById('exam-fullscreen-lock-overlay');
+  if (!document.fullscreenElement) {
+    if (overlay) overlay.style.display = 'flex';
+    window.reportExamViolation('fullscreen_exit');
+  } else if (overlay) {
+    overlay.style.display = 'none';
+  }
+});
